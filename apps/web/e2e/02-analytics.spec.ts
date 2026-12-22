@@ -121,7 +121,13 @@ test("project analytics, price management, filters and chart alternatives", asyn
     .fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 16));
   await page.getByRole("button", { name: "Add organisation price" }).click();
   await expect(page.locator(".pricing-list")).toContainText("mock-priced");
+  // The form resets after a successful save; enter the overlapping interval in full.
+  await page.getByLabel("Provider", { exact: true }).fill("mock");
   await page.getByLabel("Model", { exact: true }).fill("mock-priced");
+  await page.getByLabel("Currency", { exact: true }).fill("USD");
+  await page
+    .getByLabel("Effective from UTC", { exact: true })
+    .fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 16));
   await page.getByLabel("Input / million", { exact: true }).fill("3");
   await page.getByLabel("Cached input / million", { exact: true }).fill("1");
   await page.getByLabel("Output / million", { exact: true }).fill("4");

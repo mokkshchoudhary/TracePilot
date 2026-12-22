@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 export async function ensureOwnerSession(page: Page) {
-  await page.goto("/overview");
+  // Ask the API directly; navigating first would race with the login redirect.
   const response = await page.request.get("/api/tp/v1/auth/status");
   const status = await response.json();
   if (status.setup_required) {

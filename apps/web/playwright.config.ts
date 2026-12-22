@@ -20,7 +20,22 @@ export default defineConfig({
       env: {
         ...process.env,
         POSTGRES_DB: "tracepilot_e2e",
+        REDIS_URL: "redis://127.0.0.1:6379/13",
         TRACEPILOT_ALLOWED_ORIGINS: `http://127.0.0.1:${webPort}`,
+        UV_CACHE_DIR: path.join(process.env.TEMP ?? "C:/Temp", "tracepilot-uv-cache"),
+      },
+    },
+    {
+      command: "node apps/web/e2e/start-worker.mjs",
+      cwd: root,
+      // The worker launcher opens this readiness URL only after a successful Celery ping.
+      url: `http://127.0.0.1:${process.env.E2E_WORKER_PORT ?? "8011"}/`,
+      reuseExistingServer: false,
+      timeout: 120000,
+      env: {
+        ...process.env,
+        POSTGRES_DB: "tracepilot_e2e",
+        REDIS_URL: "redis://127.0.0.1:6379/13",
         UV_CACHE_DIR: path.join(process.env.TEMP ?? "C:/Temp", "tracepilot-uv-cache"),
       },
     },

@@ -60,7 +60,8 @@ export function SettingsPanel() {
         setError(value?.error?.message ?? "The API request failed.");
         return null;
       }
-      setError("");
+      // Only a successful change clears a previous error; background reloads must not hide it.
+      if (method !== "GET") setError("");
       return value as T;
     },
     [router],
@@ -478,12 +479,12 @@ export function SettingsPanel() {
                   cached_input_per_million: data.get("cached_input_per_million"),
                   output_per_million: data.get("output_per_million"),
                   effective_from: new Date(String(data.get("effective_from"))).toISOString(),
-                }).then(() => loadTab());
+                });
               }}
             >
               <label>
                 Provider
-                <input name="provider" required pattern="[a-z0-9][a-z0-9_.-]{0,63}" />
+                <input name="provider" required pattern="[a-z0-9][a-z0-9_.\-]{0,63}" />
               </label>
               <label>
                 Model

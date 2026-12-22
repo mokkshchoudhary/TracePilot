@@ -55,6 +55,12 @@ export default async function TraceDetailPage({
               </div>
             </div>
             <Status value={result.data.status} />
+            <Link
+              className="button secondary"
+              href={`/traces/${encodeURIComponent(id)}/create-case`}
+            >
+              Create test case
+            </Link>
           </div>
           <section className="summary-grid">
             <article>

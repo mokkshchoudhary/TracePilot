@@ -99,6 +99,18 @@ export async function Shell({
           >
             ◷ Sessions
           </Link>
+          <Link
+            className={page.startsWith("datasets") ? "nav-link active" : "nav-link"}
+            href="/datasets"
+          >
+            ▤ Datasets
+          </Link>
+          <Link
+            className={page.startsWith("evaluations") ? "nav-link active" : "nav-link"}
+            href="/evaluations"
+          >
+            ◷ Evaluations
+          </Link>
           <Link className={page === "Settings" ? "nav-link active" : "nav-link"} href="/settings">
             ⚙ Settings
           </Link>

@@ -9,6 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const env = {
   ...process.env,
   POSTGRES_DB: "tracepilot_e2e",
+  REDIS_URL: "redis://127.0.0.1:6379/13",
   UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? path.join(tmpdir(), "tracepilot-uv-cache"),
 };
 const createDatabase = [
