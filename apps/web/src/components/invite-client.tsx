@@ -44,7 +44,7 @@ export function InviteClient({ token }: { token: string }) {
       setError(body?.error?.message ?? "The invitation could not be accepted.");
       return;
     }
-    router.replace("/traces");
+    router.replace("/overview");
     router.refresh();
   }
   return (

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { ensureOwnerSession } from "./helpers";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -28,14 +29,9 @@ test("first run, session identity, project keys, invite and session-backed explo
       }
     }
   });
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/setup/);
-  await page.getByLabel("Display name").fill(owner.display_name);
-  await page.getByLabel("Email").fill(owner.email);
-  await page.getByLabel("Password").fill(owner.password);
-  await page.getByLabel("Organisation name").fill(owner.organization_name);
-  await page.getByRole("button", { name: "Create workspace" }).click();
-  await expect(page).toHaveURL(/\/traces/);
+  // First-run setup if this spec runs first, otherwise sign in as the same owner.
+  test.setTimeout(120_000);
+  await ensureOwnerSession(page);
   expect(await page.evaluate(() => document.cookie)).not.toContain("tp_session");
 
   await page.getByRole("link", { name: "Settings" }).click();
@@ -51,6 +47,7 @@ test("first run, session identity, project keys, invite and session-backed explo
   expect(projectId).toBeTruthy();
   await page.request.post("/api/project", { form: { id: projectId! } });
 
+  await page.getByLabel("Settings project", { exact: true }).selectOption(projectId!);
   await page.getByRole("tab", { name: "Project keys" }).click();
   await page.getByLabel("Key name").fill("E2E client");
   await page.getByLabel("traces:read").check();
@@ -109,7 +106,8 @@ test("first run, session identity, project keys, invite and session-backed explo
   await viewer.getByLabel("Email").fill("viewer@example.test");
   await viewer.getByLabel("Password").fill("LocalViewerPassword2026!");
   await viewer.getByRole("button", { name: "Create account and accept" }).click();
-  await expect(viewer).toHaveURL(/\/traces/);
+  await expect(viewer).toHaveURL(/\/overview/);
+  await viewer.goto("/traces");
   await expect(viewer.locator("tbody a.trace-link").first()).toBeVisible();
   await viewer.goto("/settings");
   await viewer.getByRole("tab", { name: "Projects" }).click();
@@ -215,6 +213,6 @@ test("first run, session identity, project keys, invite and session-backed explo
   await page.getByLabel("Email").fill(owner.email);
   await page.getByLabel("Password").fill(owner.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/traces/);
+  await expect(page).toHaveURL(/\/overview/);
   expect(await page.evaluate(() => document.cookie)).not.toContain("tp_session");
 });

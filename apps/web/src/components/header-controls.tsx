@@ -17,6 +17,7 @@ type HeaderControlsProps = {
   range?: string;
   startFrom?: string;
   startTo?: string;
+  service?: string;
 };
 
 export function HeaderControls({
@@ -27,6 +28,7 @@ export function HeaderControls({
   range,
   startFrom,
   startTo,
+  service,
 }: HeaderControlsProps) {
   const router = useRouter();
 
@@ -129,6 +131,21 @@ export function HeaderControls({
           </select>
         </label>
       </div>
+      <label className="control-label service-filter">
+        Service
+        <input
+          aria-label="Service filter"
+          defaultValue={service ?? ""}
+          placeholder="All services"
+          onBlur={(event) => update({ service: event.target.value.trim() })}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              update({ service: event.currentTarget.value.trim() });
+            }
+          }}
+        />
+      </label>
       {range === "custom" && (
         <div className="custom-range">
           <span>UTC range</span>

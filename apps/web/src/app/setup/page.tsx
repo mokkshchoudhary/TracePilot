@@ -4,7 +4,7 @@ import { AuthPanel } from "@/components/auth-panel";
 export const instant = false;
 export default async function SetupPage() {
   const result = await apiGet("/v1/auth/status", undefined, false);
-  if (result.ok && !result.data.setup_required) redirect(result.data.user ? "/traces" : "/login");
+  if (result.ok && !result.data.setup_required) redirect(result.data.user ? "/overview" : "/login");
   return (
     <main className="auth-page">
       <section className="auth-card">

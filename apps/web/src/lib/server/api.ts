@@ -21,15 +21,79 @@ type DataFor<P extends Path> = P extends "/v1/projects"
         ? Schemas["MeOut"]
         : P extends "/v1/organizations"
           ? Schemas["OrganizationOut"][]
-          : P extends `/v1/traces/${string}`
-            ? Schemas["TraceDetail"]
-            : P extends "/v1/traces"
-              ? Schemas["TraceList"]
-              : P extends "/v1/sessions"
-                ? Schemas["SessionList"]
-                : P extends `/v1/sessions/${string}`
-                  ? Schemas["SessionDetail"]
-                  : unknown;
+          : P extends "/v1/analytics/overview"
+            ? OverviewData
+            : P extends "/v1/analytics/models"
+              ? ModelData[]
+              : P extends "/v1/analytics/costs"
+                ? CostGroup[]
+                : P extends "/v1/analytics/timeseries"
+                  ? TimeSeriesData
+                  : P extends "/v1/pricing"
+                    ? Schemas["PriceOut"][]
+                    : P extends `/v1/traces/${string}`
+                      ? Schemas["TraceDetail"]
+                      : P extends "/v1/traces"
+                        ? Schemas["TraceList"]
+                        : P extends "/v1/sessions"
+                          ? Schemas["SessionList"]
+                          : P extends `/v1/sessions/${string}`
+                            ? Schemas["SessionDetail"]
+                            : unknown;
+
+export type Money = { currency: string; amount: string };
+export type OverviewData = {
+  request_count: number;
+  error_count: number;
+  error_rate: number | null;
+  latency_ms: { p50: number | null; p95: number | null; p99: number | null };
+  tokens: {
+    input: number | null;
+    cached_input: number | null;
+    output: number | null;
+    total: number | null;
+  };
+  cost: {
+    by_currency: Money[];
+    priced_span_count: number;
+    unpriced_span_count: number;
+    partial: boolean;
+  };
+  quality: { mean_score: number | null; scored_count: number; sampled_denominator: number };
+};
+export type ModelData = {
+  provider: string;
+  model: string;
+  span_count: number;
+  error_count: number;
+  error_rate: number;
+  tokens: {
+    input: number | null;
+    cached_input: number | null;
+    output: number | null;
+    total: number | null;
+  };
+  latency_ms: { p50: number | null; p95: number | null };
+  cost: {
+    by_currency: Money[];
+    priced_span_count: number;
+    unpriced_span_count: number;
+    partial: boolean;
+  };
+};
+export type CostGroup = {
+  key: string;
+  request_count: number;
+  tokens: ModelData["tokens"];
+  cost: ModelData["cost"];
+  trace_filter: Record<string, string>;
+  chart_value?: string | number;
+};
+export type TimeSeriesData = {
+  metric: string;
+  bucket: "hour" | "day";
+  items: { at: string; value: number | string | null }[];
+};
 
 const apiBase = () => process.env.TRACEPILOT_API_URL ?? "http://127.0.0.1:8000";
 

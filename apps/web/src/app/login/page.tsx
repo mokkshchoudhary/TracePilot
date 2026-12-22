@@ -11,8 +11,9 @@ export default async function LoginPage({
   const query = await searchParams;
   const status = await apiGet("/v1/auth/status");
   if (status.ok && status.data.setup_required) redirect("/setup");
-  if (status.ok && status.data.user) redirect(query.next?.startsWith("/") ? query.next : "/traces");
-  const next = query.next?.startsWith("/") ? query.next : "/traces";
+  if (status.ok && status.data.user)
+    redirect(query.next?.startsWith("/") ? query.next : "/overview");
+  const next = query.next?.startsWith("/") ? query.next : "/overview";
   return (
     <main className="auth-page">
       <section className="auth-card">

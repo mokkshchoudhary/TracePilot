@@ -41,7 +41,7 @@ export async function Shell({
   return (
     <div className="app-shell">
       <header className="topbar">
-        <Link className="brand" href="/traces">
+        <Link className="brand" href="/overview">
           <span className="brand-mark">T</span>
           <span>tracepilot</span>
         </Link>
@@ -59,6 +59,7 @@ export async function Shell({
           range={query.range ?? (query.start_from ? "custom" : undefined)}
           startFrom={query.start_from}
           startTo={query.start_to}
+          service={query.service}
         />
         <div className="user-menu">
           <span>{meResult.ok ? meResult.data.display_name : "Account"}</span>
@@ -68,6 +69,24 @@ export async function Shell({
       <div className="work-area">
         <aside className="sidebar">
           <div className="side-caption">WORKSPACE</div>
+          <Link
+            className={page === "Overview" ? "nav-link active" : "nav-link"}
+            href={withQuery("/overview")}
+          >
+            ◫ Overview
+          </Link>
+          <Link
+            className={page === "Models" ? "nav-link active" : "nav-link"}
+            href={withQuery("/models")}
+          >
+            ◷ Models
+          </Link>
+          <Link
+            className={page === "Costs" ? "nav-link active" : "nav-link"}
+            href={withQuery("/costs")}
+          >
+            ◈ Costs
+          </Link>
           <Link
             className={page.startsWith("traces") ? "nav-link active" : "nav-link"}
             href={withQuery("/traces")}

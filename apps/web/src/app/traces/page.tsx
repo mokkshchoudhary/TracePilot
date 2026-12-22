@@ -10,6 +10,9 @@ const filterKeys = [
   "q",
   "status",
   "model",
+  "provider",
+  "service",
+  "prompt_version",
   "min_duration_ms",
   "environment",
   "session_id",
@@ -32,6 +35,9 @@ function hasActiveFilters(query: Record<string, string | undefined>) {
     "q",
     "status",
     "model",
+    "provider",
+    "service",
+    "prompt_version",
     "min_duration_ms",
     "environment",
     "session_id",
@@ -87,6 +93,22 @@ export default async function TracesPage({ searchParams }: { searchParams: Query
           <input name="model" defaultValue={query.model} placeholder="Any model" />
         </label>
         <label className="filter-field">
+          Provider
+          <input name="provider" defaultValue={query.provider} placeholder="Any provider" />
+        </label>
+        <label className="filter-field">
+          Service
+          <input name="service" defaultValue={query.service} placeholder="Any service" />
+        </label>
+        <label className="filter-field">
+          Prompt version
+          <input
+            name="prompt_version"
+            defaultValue={query.prompt_version}
+            placeholder="Any version"
+          />
+        </label>
+        <label className="filter-field">
           Min duration
           <input
             name="min_duration_ms"
@@ -102,7 +124,13 @@ export default async function TracesPage({ searchParams }: { searchParams: Query
         <input type="hidden" name="start_to" value={query.start_to ?? ""} />
         {query.range && <input type="hidden" name="range" value={query.range} />}
         <button className="button primary filter-submit">Apply filters</button>
-        {(query.q || query.status || query.model || query.min_duration_ms) && (
+        {(query.q ||
+          query.status ||
+          query.model ||
+          query.provider ||
+          query.service ||
+          query.prompt_version ||
+          query.min_duration_ms) && (
           <Link className="clear-link" href="/traces">
             Clear
           </Link>

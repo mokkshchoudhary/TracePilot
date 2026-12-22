@@ -2,7 +2,13 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function AuthPanel({ mode, next = "/traces" }: { mode: "setup" | "login"; next?: string }) {
+export function AuthPanel({
+  mode,
+  next = "/overview",
+}: {
+  mode: "setup" | "login";
+  next?: string;
+}) {
   const router = useRouter();
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {

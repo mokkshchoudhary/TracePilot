@@ -6,6 +6,7 @@ const apiPort = process.env.E2E_API_PORT ?? "8010",
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
+  workers: 1,
   timeout: 30000,
   use: { baseURL: `http://127.0.0.1:${webPort}`, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],

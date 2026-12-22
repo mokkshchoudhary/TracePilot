@@ -11,7 +11,19 @@ type Member = { user_id: string; email: string; display_name: string; role: stri
 type KeyItem = { id: string; name: string | null; scopes: string[]; revoked_at: string | null };
 type Invitation = { id: string; role: string; expires_at: string; state: string };
 type Audit = { id: string; action: string; target_type: string; created_at: string };
-const tabs = ["Members", "Invitations", "Projects", "Project keys", "Audit log"];
+type Price = {
+  id: string;
+  provider: string;
+  model: string;
+  currency: string;
+  input_per_million: string;
+  cached_input_per_million: string;
+  output_per_million: string;
+  effective_from: string;
+  effective_to: string | null;
+  is_fictional: boolean;
+};
+const tabs = ["Members", "Invitations", "Projects", "Project keys", "Pricing", "Audit log"];
 export function SettingsPanel() {
   const router = useRouter();
   const [orgs, setOrgs] = useState<Org[]>([]);
@@ -23,6 +35,7 @@ export function SettingsPanel() {
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [keys, setKeys] = useState<KeyItem[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
+  const [prices, setPrices] = useState<Price[]>([]);
   const [auditCursor, setAuditCursor] = useState("");
   const [error, setError] = useState("");
   const [secret, setSecret] = useState("");
@@ -97,6 +110,7 @@ export function SettingsPanel() {
             setAuditCursor(v.next_cursor ?? "");
           }
         });
+      if (tab === "Pricing") void request<Price[]>("/v1/pricing").then((v) => v && setPrices(v));
     },
     [tab, orgId, projectId, request],
   );
@@ -441,6 +455,109 @@ export function SettingsPanel() {
               )}
             </div>
           )}
+        </>
+      )}
+      {tab === "Pricing" && (
+        <>
+          <h2>Model pricing</h2>
+          <p className="muted">
+            Rates are decimal amounts per million tokens. Built-in fictional demo prices are
+            read-only.
+          </p>
+          <RoleControl role={role} permission="owner">
+            <form
+              className="inline-form pricing-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const data = new FormData(e.currentTarget);
+                void action("/v1/pricing", "POST", {
+                  provider: data.get("provider"),
+                  model: data.get("model"),
+                  currency: data.get("currency"),
+                  input_per_million: data.get("input_per_million"),
+                  cached_input_per_million: data.get("cached_input_per_million"),
+                  output_per_million: data.get("output_per_million"),
+                  effective_from: new Date(String(data.get("effective_from"))).toISOString(),
+                }).then(() => loadTab());
+              }}
+            >
+              <label>
+                Provider
+                <input name="provider" required pattern="[a-z0-9][a-z0-9_.-]{0,63}" />
+              </label>
+              <label>
+                Model
+                <input name="model" required maxLength={128} />
+              </label>
+              <label>
+                Currency
+                <input name="currency" required pattern="[A-Z]{3}" defaultValue="USD" />
+              </label>
+              <label>
+                Input / million
+                <input name="input_per_million" type="number" min="0" step="0.000001" required />
+              </label>
+              <label>
+                Cached input / million
+                <input
+                  name="cached_input_per_million"
+                  type="number"
+                  min="0"
+                  step="0.000001"
+                  required
+                />
+              </label>
+              <label>
+                Output / million
+                <input name="output_per_million" type="number" min="0" step="0.000001" required />
+              </label>
+              <label>
+                Effective from UTC
+                <input name="effective_from" type="datetime-local" required />
+              </label>
+              <button className="button primary">Add organisation price</button>
+            </form>
+          </RoleControl>
+          <div className="settings-list pricing-list">
+            {prices.map((price) => (
+              <div className="settings-row pricing-row" key={price.id}>
+                <div>
+                  <b>
+                    {price.provider} / {price.model}
+                  </b>
+                  <small>
+                    {price.currency} · input {price.input_per_million} / cached{" "}
+                    {price.cached_input_per_million} / output {price.output_per_million} per million
+                  </small>
+                </div>
+                <span>
+                  {price.is_fictional ? (
+                    <span className="fictional-badge">Fictional demo price · built-in</span>
+                  ) : (
+                    "Organisation price"
+                  )}
+                </span>
+                <time>
+                  {new Date(price.effective_from).toLocaleString()} –{" "}
+                  {price.effective_to ? new Date(price.effective_to).toLocaleString() : "open"}
+                </time>
+                <RoleControl role={role} permission="owner">
+                  {!price.is_fictional && !price.effective_to && (
+                    <button
+                      className="quiet-button"
+                      onClick={() =>
+                        void action(`/v1/pricing/${price.id}/close`, "POST", {
+                          effective_to: new Date().toISOString(),
+                        }).then(() => loadTab())
+                      }
+                    >
+                      Close interval
+                    </button>
+                  )}
+                </RoleControl>
+              </div>
+            ))}
+          </div>
         </>
       )}
       <button className="button" onClick={() => void load()}>
