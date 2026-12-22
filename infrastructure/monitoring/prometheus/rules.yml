@@ -1,0 +1,38 @@
+groups:
+  - name: tracepilot-service
+    rules:
+      - alert: TracePilotAPIDown
+        expr: up{job="tracepilot-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: TracePilot API scrape is unavailable
+      - alert: TracePilotHigh5xxRatio
+        expr: sum(rate(tracepilot_http_requests_total{status_class="5xx"}[10m])) / clamp_min(sum(rate(tracepilot_http_requests_total[10m])), 0.001) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: TracePilot HTTP 5xx ratio exceeds 5%
+      - alert: TracePilotWorkerDown
+        expr: tracepilot_worker_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: No Celery worker answered the last ping
+      - alert: TracePilotQueueDepthHigh
+        expr: max(tracepilot_queue_depth) > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: A TracePilot queue has more than 100 pending jobs
+      - alert: TracePilotDroppedEventsIncreasing
+        expr: increase(tracepilot_dropped_events_total[10m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: TracePilot dropped events during the last 10 minutes
