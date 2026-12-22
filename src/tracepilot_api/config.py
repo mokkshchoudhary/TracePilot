@@ -13,6 +13,14 @@ class Settings(BaseSettings):
     tracepilot_db_port: int = 5432
     postgres_db: str = "tracepilot"
     max_body_bytes: int = 262144
+    cookie_secure: str = "auto"
+    session_idle_hours: int = 12
+    session_absolute_days: int = 7
+    allowed_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
+
+    @property
+    def origin_set(self) -> set[str]:
+        return {value.strip() for value in self.allowed_origins.split(",") if value.strip()}
 
     @property
     def effective_database_url(self) -> str:

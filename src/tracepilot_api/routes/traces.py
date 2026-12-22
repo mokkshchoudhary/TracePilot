@@ -24,7 +24,7 @@ from tracepilot_api.schemas import (
     TraceList,
     TraceSummary,
 )
-from tracepilot_api.security import require_project
+from tracepilot_api.security import require, require_project, require_project_write
 from tracepilot_api.services.ingest import duration_ms, ingest
 
 router = APIRouter(prefix="/v1", tags=["traces"])
@@ -97,7 +97,7 @@ async def create_trace(
     payload: TraceIn,
     response: Response,
     db: Session = Depends(get_db),  # noqa: B008
-    project_id: uuid.UUID = Depends(require_project),  # noqa: B008
+    project_id: uuid.UUID = Depends(require_project_write),  # noqa: B008
 ):
     created = ingest(db, project_id, payload)
     response.status_code = 201 if created else 200
@@ -118,6 +118,7 @@ def list_traces(
     cursor: str | None = None,
     db: Session = Depends(get_db),  # noqa: B008
     project_id: uuid.UUID = Depends(require_project),  # noqa: B008
+    _permission=Depends(require("traces:read")),  # noqa: B008
 ):
     start_from, start_to = _aware(start_from), _aware(start_to)
     f = {
@@ -190,6 +191,7 @@ def get_trace(
     trace_id: str,
     db: Session = Depends(get_db),  # noqa: B008
     project_id: uuid.UUID = Depends(require_project),  # noqa: B008
+    _permission=Depends(require("traces:read")),  # noqa: B008
 ):
     if not re.fullmatch(r"[0-9a-f]{32}", trace_id) or set(trace_id) == {"0"}:
         raise ApiError(404, "not_found", "Trace not found.")
@@ -263,6 +265,7 @@ def list_sessions(
     cursor: str | None = None,
     db: Session = Depends(get_db),  # noqa: B008
     project_id: uuid.UUID = Depends(require_project),  # noqa: B008
+    _permission=Depends(require("traces:read")),  # noqa: B008
 ):
     start_from, start_to = _aware(start_from), _aware(start_to)
     fp = _filters({"environment": environment, "start_from": start_from, "start_to": start_to})
@@ -298,6 +301,7 @@ def get_session(
     session_id: str,
     db: Session = Depends(get_db),  # noqa: B008
     project_id: uuid.UUID = Depends(require_project),  # noqa: B008
+    _permission=Depends(require("traces:read")),  # noqa: B008
 ):
     summary = _session_data(db, project_id, session_id)
     if not summary:
@@ -314,6 +318,7 @@ def get_session(
 def get_project(
     db: Session = Depends(get_db),  # noqa: B008
     project_id: uuid.UUID = Depends(require_project),  # noqa: B008
+    _permission=Depends(require("project:read")),  # noqa: B008
 ):
     project = db.get(Project, project_id)
     environments = sorted(

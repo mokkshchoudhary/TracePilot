@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from tracepilot_api.db import make_session_factory
-from tracepilot_api.models import ApiKey, Project, Trace
+from tracepilot_api.models import ApiKey, Organization, Project, Trace
 from tracepilot_api.schemas import TraceIn
 from tracepilot_api.security import issue_key
 from tracepilot_api.services.ingest import ingest
@@ -19,15 +19,26 @@ def main(argv=None):
     args = parser.parse_args(argv)
     factory = make_session_factory()
     with factory.begin() as db:
+        org = db.scalar(
+            select(Organization)
+            .where(Organization.name == "Synthetic demo organization")
+            .order_by(Organization.created_at)
+        )
+        if org is None:
+            org = Organization(name="Synthetic demo organization")
+            db.add(org)
+            db.flush()
         projects = {}
         for name in ("Synthetic demo", "Synthetic empty"):
             project = db.scalar(
                 select(Project).where(Project.name == name, Project.is_demo.is_(True))
             )
             if project is None:
-                project = Project(name=name, is_demo=True)
+                project = Project(name=name, is_demo=True, organization_id=org.id)
                 db.add(project)
                 db.flush()
+            elif project.organization_id != org.id:
+                project.organization_id = org.id
             projects[name] = project
         project_ids = {name: project.id for name, project in projects.items()}
     demo_id = project_ids["Synthetic demo"]

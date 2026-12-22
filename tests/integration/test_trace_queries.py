@@ -175,7 +175,9 @@ def test_project_endpoint_and_new_endpoint_isolation(client):
         == 201
     )
     with factory.begin() as db:
-        project = Project(name="project-b")
+        project = Project(
+            name="project-b", organization_id=db.query(Project).first().organization_id
+        )
         db.add(project)
         db.flush()
         key_b, digest = issue_key()

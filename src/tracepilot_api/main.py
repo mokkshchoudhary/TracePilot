@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from tracepilot_api.config import Settings, get_settings
 from tracepilot_api.errors import install_error_handlers
 from tracepilot_api.routes.health import router as health_router
+from tracepilot_api.routes.identity import router as identity_router
 from tracepilot_api.routes.traces import router as traces_router
 
 
@@ -10,6 +11,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     chosen = settings or get_settings()
     app = FastAPI(title="TracePilot API", version="0.1.0")
     app.state.settings = chosen
+    from tracepilot_api.db import make_session_factory
+
+    app.state.db_session_factory = make_session_factory(chosen)
     install_error_handlers(app)
 
     class BodyLimitMiddleware:
@@ -80,6 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(traces_router)
+    app.include_router(identity_router)
     return app
 
 

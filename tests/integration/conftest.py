@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from tracepilot_api.config import get_settings
 from tracepilot_api.db import get_db
 from tracepilot_api.main import create_app
-from tracepilot_api.models import ApiKey, Project
+from tracepilot_api.models import ApiKey, Organization, Project
 from tracepilot_api.security import issue_key
 
 
@@ -54,8 +54,16 @@ def database_url():
 def client(database_url):
     factory = sessionmaker(create_engine(database_url), expire_on_commit=False)
     with factory.begin() as db:
-        db.execute(text("TRUNCATE spans, traces, api_keys, projects CASCADE"))
-        project = Project(name="integration")
+        db.execute(
+            text(
+                "TRUNCATE spans, traces, audit_events, invitations, login_attempts, sessions, "
+                "memberships, users, api_keys, projects, organizations CASCADE"
+            )
+        )
+        organization = Organization(name="integration")
+        db.add(organization)
+        db.flush()
+        project = Project(name="integration", organization_id=organization.id)
         db.add(project)
         db.flush()
         raw, digest = issue_key()

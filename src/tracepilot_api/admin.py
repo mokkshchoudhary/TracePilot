@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 
 from tracepilot_api.db import make_session_factory
-from tracepilot_api.models import ApiKey, Project
+from tracepilot_api.models import ApiKey, Organization, Project
 from tracepilot_api.security import issue_key
 
 
@@ -15,8 +15,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     create = sub.add_parser("create-project")
     create.add_argument("--name", required=True)
+    create.add_argument("--scopes", default="traces:write,traces:read")
     key = sub.add_parser("create-key")
     key.add_argument("--project-id", required=True)
+    key.add_argument("--scopes", default="traces:write,traces:read")
     revoke = sub.add_parser("revoke-key")
     revoke.add_argument("--key-id", required=True)
     listing = sub.add_parser("list-keys")
@@ -26,11 +28,21 @@ def main(argv: list[str] | None = None) -> int:
     Session = make_session_factory()
     with Session() as db:
         if args.command == "create-project":
-            project = Project(name=args.name)
+            org = db.scalar(
+                select(Organization)
+                .where(Organization.name == "Local organization")
+                .order_by(Organization.created_at)
+            )
+            if org is None:
+                org = Organization(name="Local organization")
+                db.add(org)
+                db.flush()
+            scopes = _parse_scopes(parser, args.scopes)
+            project = Project(name=args.name, organization_id=org.id)
             db.add(project)
             db.flush()
             raw, digest = issue_key()
-            api_key = ApiKey(project_id=project.id, key_digest=digest)
+            api_key = ApiKey(project_id=project.id, key_digest=digest, scopes=scopes)
             db.add(api_key)
             db.commit()
             print(
@@ -44,8 +56,9 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("Invalid project ID")
             if db.get(Project, project_id) is None:
                 parser.error("Project not found")
+            scopes = _parse_scopes(parser, args.scopes)
             raw, digest = issue_key()
-            api_key = ApiKey(project_id=project_id, key_digest=digest)
+            api_key = ApiKey(project_id=project_id, key_digest=digest, scopes=scopes)
             db.add(api_key)
             db.commit()
             print(
@@ -78,6 +91,14 @@ def main(argv: list[str] | None = None) -> int:
             for item in db.scalars(select(Project).order_by(Project.created_at)):
                 print(f"{item.id} {item.name} {item.created_at.isoformat()}")
     return 0
+
+
+def _parse_scopes(parser, raw):
+    allowed = {"traces:write", "traces:read", "prompts:read", "evaluations:run"}
+    scopes = list(dict.fromkeys(x.strip() for x in raw.split(",") if x.strip()))
+    if not scopes or set(scopes) - allowed:
+        parser.error("Scopes must be a comma-separated list of: " + ", ".join(sorted(allowed)))
+    return scopes
 
 
 if __name__ == "__main__":

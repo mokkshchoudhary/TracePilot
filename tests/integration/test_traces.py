@@ -84,7 +84,7 @@ def test_project_isolation_and_revocation(client):
         from tracepilot_api.models import ApiKey, Project
         from tracepilot_api.security import issue_key
 
-        project_b = Project(name="other")
+        project_b = Project(name="other", organization_id=db.query(Project).first().organization_id)
         db.add(project_b)
         db.flush()
         key_b, digest = issue_key()
@@ -138,7 +138,7 @@ def test_live_server_concurrency_and_project_scope(live_server, client):
         from tracepilot_api.models import ApiKey, Project
         from tracepilot_api.security import issue_key
 
-        project = Project(name="second")
+        project = Project(name="second", organization_id=db.query(Project).first().organization_id)
         db.add(project)
         db.flush()
         key_b, digest = issue_key()
