@@ -269,6 +269,159 @@ class OtlpStagedSpan(Base):
     )
 
 
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+    __table_args__ = (
+        UniqueConstraint("project_id", "id", name="uq_alert_rule_project_id"),
+        CheckConstraint(
+            "metric IN ('error_rate','latency_p95','daily_spend',"
+            "'evaluation_quality','repeated_tool_calls')",
+            name="ck_alert_rule_metric",
+        ),
+        CheckConstraint("comparator IN ('gt','lt')", name="ck_alert_rule_comparator"),
+        CheckConstraint("window_minutes BETWEEN 5 AND 1440", name="ck_alert_rule_window"),
+        CheckConstraint("min_samples >= 1", name="ck_alert_rule_samples"),
+        CheckConstraint("cooldown_minutes >= 0", name="ck_alert_rule_cooldown"),
+        Index("ix_alert_rules_project_enabled", "project_id", "enabled"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    metric: Mapped[str] = mapped_column(String(32), nullable=False)
+    comparator: Mapped[str] = mapped_column(String(2), nullable=False)
+    threshold: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    window_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    min_samples: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    cooldown_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    environment: Mapped[str | None] = mapped_column(String(32))
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notify_webhook: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class AlertEvaluation(Base):
+    __tablename__ = "alert_evaluations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "rule_id"],
+            ["alert_rules.project_id", "alert_rules.id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "outcome IN ('ok','breach','insufficient_samples','muted','error')",
+            name="ck_alert_eval_outcome",
+        ),
+        CheckConstraint("samples >= 0", name="ck_alert_eval_samples"),
+        Index(
+            "ix_alert_evaluations_project_rule_time",
+            "project_id",
+            "rule_id",
+            text("evaluated_at DESC"),
+        ),
+        Index("ix_alert_evaluations_time", "evaluated_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    rule_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    window_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    value: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    samples: Mapped[int] = mapped_column(Integer, nullable=False)
+    breached: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    outcome: Mapped[str] = mapped_column(String(24), nullable=False)
+
+
+class Incident(Base):
+    __tablename__ = "incidents"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "rule_id"],
+            ["alert_rules.project_id", "alert_rules.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("project_id", "id", name="uq_incident_project_id"),
+        CheckConstraint("status IN ('open','acknowledged','resolved')", name="ck_incident_status"),
+        CheckConstraint(
+            "resolved_reason IS NULL OR resolved_reason IN ('recovered','manual')",
+            name="ck_incident_resolved_reason",
+        ),
+        Index(
+            "uq_incidents_active_rule",
+            "project_id",
+            "rule_id",
+            unique=True,
+            postgresql_where=text("status <> 'resolved'"),
+        ),
+        Index("ix_incidents_project_opened", "project_id", text("opened_at DESC")),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    rule_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    previous_incident_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acknowledged_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_reason: Mapped[str | None] = mapped_column(String(16))
+    last_value: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    peak_value: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    breach_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    last_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "incident_id"],
+            ["incidents.project_id", "incidents.id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("kind IN ('app','webhook')", name="ck_notification_kind"),
+        CheckConstraint("event IN ('opened','reopened','resolved')", name="ck_notification_event"),
+        CheckConstraint(
+            "delivery_state IN ('pending','delivered','failed')", name="ck_notification_delivery"
+        ),
+        Index("ix_notifications_project_created", "project_id", text("created_at DESC")),
+        Index("ix_notifications_delivery", "delivery_state", "next_attempt_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    incident_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    event: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivery_state: Mapped[str] = mapped_column(String(16), nullable=False, default="delivered")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_status_code: Mapped[int | None] = mapped_column(Integer)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SchedulerState(Base):
+    __tablename__ = "scheduler_state"
+    name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class ModelPrice(Base):
     __tablename__ = "model_prices"
     __table_args__ = (

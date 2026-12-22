@@ -169,9 +169,17 @@ services:
     restart: unless-stopped
     logging: *bounded-logs
 
-  # scheduler:
-  #   image: tracepilot-api
-  #   command: ["python", "-m", "tracepilot_api.scheduler"]
+  scheduler:
+    image: tracepilot-api
+    command: ["python", "-m", "tracepilot_api.scheduler"]
+    environment: *api-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *bounded-logs
 
 volumes:
   pgdata:

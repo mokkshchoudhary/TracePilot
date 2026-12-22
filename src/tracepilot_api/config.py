@@ -1,12 +1,12 @@
 from functools import lru_cache
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
     database_url: str | None = None
     postgres_user: str = "tracepilot"
     postgres_password: str = ""
@@ -27,6 +27,38 @@ class Settings(BaseSettings):
     provider_concurrency: str = "mock=8,openai=2,ollama=2"
     otlp_grace_seconds: int = 30
     otlp_max_staged_spans_per_project: int = 200_000
+    scheduler_interval_seconds: int = 30
+    webhook_url: str | None = Field(default=None, validation_alias="TRACEPILOT_WEBHOOK_URL")
+    webhook_allowlist: str = Field(default="", validation_alias="TRACEPILOT_WEBHOOK_ALLOWLIST")
+    webhook_secret: str | None = Field(default=None, validation_alias="TRACEPILOT_WEBHOOK_SECRET")
+    slack_notifier_enabled: bool = Field(
+        default=False, validation_alias="TRACEPILOT_SLACK_NOTIFIER_ENABLED"
+    )
+    email_notifier_enabled: bool = Field(
+        default=False, validation_alias="TRACEPILOT_EMAIL_NOTIFIER_ENABLED"
+    )
+
+    @model_validator(mode="after")
+    def validate_webhook_destination(self):
+        if self.scheduler_interval_seconds < 1:
+            raise ValueError("SCHEDULER_INTERVAL_SECONDS must be positive")
+        if self.webhook_url:
+            parts = urlsplit(self.webhook_url)
+            origin = f"{parts.scheme}://{parts.netloc}"
+            allowed = {
+                item.strip().rstrip("/")
+                for item in self.webhook_allowlist.split(",")
+                if item.strip()
+            }
+            if parts.scheme not in {"http", "https"} or not parts.netloc or origin not in allowed:
+                raise ValueError(
+                    "TRACEPILOT_WEBHOOK_URL origin must appear in TRACEPILOT_WEBHOOK_ALLOWLIST"
+                )
+            if not self.webhook_secret:
+                raise ValueError(
+                    "TRACEPILOT_WEBHOOK_SECRET is required when a webhook URL is configured"
+                )
+        return self
 
     @property
     def origin_set(self) -> set[str]:
