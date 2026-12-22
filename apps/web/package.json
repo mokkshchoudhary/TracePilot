@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
+    "walkthrough": "playwright test -c playwright.walkthrough.config.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "gen:api": "openapi-typescript openapi.json -o src/lib/api-types.ts",
