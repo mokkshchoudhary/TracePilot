@@ -515,3 +515,140 @@ class HumanLabel(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class Prompt(Base):
+    __tablename__ = "prompts"
+    __table_args__ = (
+        UniqueConstraint("project_id", "name", name="uq_prompt_project_name"),
+        UniqueConstraint("project_id", "id", name="uq_prompt_project_id"),
+        CheckConstraint("name ~ '^[a-z0-9][a-z0-9_.-]{0,63}$'", name="ck_prompt_name"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(512))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class PromptVersion(Base):
+    __tablename__ = "prompt_versions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "prompt_id"], ["prompts.project_id", "prompts.id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("prompt_id", "version", name="uq_prompt_version"),
+        UniqueConstraint("project_id", "id", name="uq_prompt_version_project_id"),
+        CheckConstraint("version >= 1", name="ck_prompt_version_positive"),
+        CheckConstraint("octet_length(text) <= 32768", name="ck_prompt_text_size"),
+        CheckConstraint(
+            "change_note IS NULL OR char_length(change_note) <= 500",
+            name="ck_prompt_change_note_size",
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    prompt_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(String, nullable=False)
+    variables: Mapped[list[str]] = mapped_column(ARRAY(String()), nullable=False, default=list)
+    author_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    change_note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class PromptLabel(Base):
+    __tablename__ = "prompt_labels"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "prompt_id"], ["prompts.project_id", "prompts.id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "version_id"],
+            ["prompt_versions.project_id", "prompt_versions.id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("label IN ('development','production')", name="ck_prompt_label"),
+    )
+    prompt_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    label: Mapped[str] = mapped_column(String(16), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    version_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class PromptLabelHistory(Base):
+    __tablename__ = "prompt_label_history"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    prompt_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    label: Mapped[str] = mapped_column(String(16), nullable=False)
+    from_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    to_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Experiment(Base):
+    __tablename__ = "experiments"
+    __table_args__ = (UniqueConstraint("project_id", "id", name="uq_experiment_project_id"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str | None] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    manifest: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    request: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    budget_limit: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    budget_reserved: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=0)
+    budget_spent: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=0)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ExperimentArm(Base):
+    __tablename__ = "experiment_arms"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["experiment_id", "project_id"],
+            ["experiments.id", "experiments.project_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["run_id", "project_id"], ["runs.id", "runs.project_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("experiment_id", "arm", name="uq_experiment_arm"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    arm: Mapped[str] = mapped_column(String(256), nullable=False)
+    prompt_ref: Mapped[str] = mapped_column(String(128), nullable=False)
+    prompt_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))

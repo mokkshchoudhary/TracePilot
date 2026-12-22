@@ -40,6 +40,7 @@ KEY_SCOPES = {
     "project:read": "traces:read",
     "prompts:read": "prompts:read",
     "evaluations:run": "evaluations:run",
+    "experiments:run": "evaluations:run",
     "traces:write": "traces:write",
 }
 

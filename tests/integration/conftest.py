@@ -20,6 +20,10 @@ from tracepilot_api.models import ApiKey, Organization, Project
 from tracepilot_api.security import issue_key
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: bounded full-scale integration workload")
+
+
 def _test_url():
     base = os.getenv("TEST_DATABASE_URL") or get_settings().effective_database_url
     parts = urlsplit(base)
@@ -72,7 +76,12 @@ def client(database_url):
             ApiKey(
                 project_id=project.id,
                 key_digest=digest,
-                scopes=["traces:read", "traces:write", "evaluations:run"],
+                scopes=[
+                    "traces:read",
+                    "traces:write",
+                    "prompts:read",
+                    "evaluations:run",
+                ],
             )
         )
         project_id = project.id
@@ -83,7 +92,10 @@ def client(database_url):
             yield db
 
     app.dependency_overrides[get_db] = override
-    return TestClient(app), raw, project_id, factory
+    try:
+        yield TestClient(app), raw, project_id, factory
+    finally:
+        factory.kw["bind"].dispose()
 
 
 @pytest.fixture

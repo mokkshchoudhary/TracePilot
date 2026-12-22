@@ -22,6 +22,7 @@ FILES = {
     "invoice-v1": "invoice-v1.jsonl",
     "support-smoke-v1": "support-smoke-v1.jsonl",
 }
+FILES["synthetic-500-v1"] = "synthetic-500-v1.jsonl"
 
 
 def load_synthetic(
@@ -36,6 +37,8 @@ def load_synthetic(
     )
     parsed = {}
     for name, filename in FILES.items():
+        if name == "synthetic-500-v1":
+            continue
         raw = file_data[filename] if file_data is not None else (directory / filename).read_bytes()
         if hashlib.sha256(raw).hexdigest() != manifest.get("sha256", {}).get(filename):
             raise ValueError(f"Synthetic dataset manifest mismatch: {filename}")
@@ -43,6 +46,10 @@ def load_synthetic(
         if errors:
             raise ValueError(f"Committed synthetic dataset is invalid: {filename}")
         parsed[name] = cases
+    # Stable task-order concatenation, truncated to the requested 500 examples.
+    parsed["synthetic-500-v1"] = (
+        parsed["support-v1"] + parsed["retrieval-v1"] + parsed["invoice-v1"]
+    )[:500]
 
     factory = factory or make_session_factory()
     output = {}

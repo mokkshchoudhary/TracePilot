@@ -624,7 +624,14 @@ def test_project_isolation_for_every_dataset_endpoint(client):
 def test_manifest_loader_idempotency_and_tamper_detection(client):
     _, _, project_id, factory = client
     result = load_synthetic(project_id, factory=factory)
-    assert set(result) == {"support-v1", "retrieval-v1", "invoice-v1", "support-smoke-v1"}
+    assert set(result) == {
+        "support-v1",
+        "retrieval-v1",
+        "invoice-v1",
+        "support-smoke-v1",
+        "synthetic-500-v1",
+    }
+    assert result["synthetic-500-v1"] == 500
     assert sum(result.values()) >= 500
     with factory() as db:
         before = db.scalar(select(func.count()).select_from(DatasetSnapshot))
@@ -632,7 +639,7 @@ def test_manifest_loader_idempotency_and_tamper_detection(client):
     load_synthetic(project_id, factory=factory)
     with factory() as db:
         after = db.scalar(select(func.count()).select_from(DatasetSnapshot))
-    assert before == after == 4
+    assert before == after == 5
     manifest = json.loads((DATA_DIR / "MANIFEST.json").read_text(encoding="utf-8"))
     files = {path.name: path.read_bytes() for path in DATA_DIR.glob("*.jsonl")}
     files["support-v1.jsonl"] += b" "

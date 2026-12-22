@@ -121,6 +121,9 @@ def main(argv=None):
     from tracepilot_api.datasets import load_synthetic
 
     load_synthetic(demo_id, factory=make_session_factory())
+    from tracepilot_api.routes.prompts_experiments import seed_demo_prompts
+
+    seed_demo_prompts(demo_id, factory)
     output = []
     with factory.begin() as db:
         output = []
