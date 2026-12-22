@@ -201,6 +201,10 @@ class Trace(Base):
     ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(8), nullable=False)
     payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    incomplete: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    incomplete_reason: Mapped[str | None] = mapped_column(String(32))
     duration_ms: Mapped[float] = mapped_column(
         Computed("extract(epoch from (ended_at - started_at)) * 1000", persisted=True)
     )
@@ -241,6 +245,28 @@ class Span(Base):
     provider: Mapped[str | None] = mapped_column(String(64))
     prompt_version: Mapped[str | None] = mapped_column(String(128))
     cached_input_tokens: Mapped[int | None] = mapped_column(Integer)
+
+
+class OtlpStagedSpan(Base):
+    __tablename__ = "otlp_staged_spans"
+    __table_args__ = (
+        UniqueConstraint("project_id", "trace_id", "span_id"),
+        Index("ix_otlp_staged_project_trace_received", "project_id", "trace_id", "received_at"),
+        Index("ix_otlp_staged_received", "received_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    trace_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    span_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    span_limit_hit: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
 
 class ModelPrice(Base):

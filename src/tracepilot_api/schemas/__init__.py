@@ -78,6 +78,8 @@ class TraceSummary(BaseModel):
     session_id: str | None = None
     total_tokens: int | None = None
     service: str | None = None
+    incomplete: bool = False
+    incomplete_reason: str | None = None
 
 
 class TraceList(BaseModel):

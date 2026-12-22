@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     )
     redis_url: str = "redis://127.0.0.1:6379/0"
     provider_concurrency: str = "mock=8,openai=2,ollama=2"
+    otlp_grace_seconds: int = 30
+    otlp_max_staged_spans_per_project: int = 200_000
 
     @property
     def origin_set(self) -> set[str]:

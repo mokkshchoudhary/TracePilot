@@ -108,6 +108,8 @@ def ingest(db: Session, project_id: uuid.UUID, payload: TraceIn) -> bool:
         session_id=payload.session_id,
         service=payload.service,
         span_count=len(payload.spans),
+        incomplete=False,
+        incomplete_reason=None,
     )
     stmt = (
         insert(Trace)

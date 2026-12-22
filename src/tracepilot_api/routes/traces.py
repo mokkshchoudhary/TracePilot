@@ -90,6 +90,8 @@ def _trace_item(db: Session, trace: Trace) -> TraceSummary:
         session_id=trace.session_id,
         total_tokens=total,
         service=trace.service,
+        incomplete=trace.incomplete,
+        incomplete_reason=trace.incomplete_reason,
     )
 
 
@@ -116,6 +118,7 @@ def list_traces(
     min_duration_ms: float | None = Query(None, ge=0),
     environment: str | None = Query(None, max_length=32),
     session_id: str | None = Query(None, max_length=128),
+    incomplete: bool | None = None,
     start_from: datetime | None = None,
     start_to: datetime | None = None,
     limit: int = Query(20, ge=1, le=100),
@@ -135,6 +138,7 @@ def list_traces(
         "min_duration_ms": min_duration_ms,
         "environment": environment,
         "session_id": session_id,
+        "incomplete": incomplete,
         "start_from": start_from,
         "start_to": start_to,
     }
@@ -169,6 +173,8 @@ def list_traces(
         query = query.where(Trace.environment == environment)
     if session_id:
         query = query.where(Trace.session_id == session_id)
+    if incomplete is not None:
+        query = query.where(Trace.incomplete == incomplete)
     if start_from:
         query = query.where(Trace.started_at >= start_from)
     if start_to:

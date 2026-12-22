@@ -6,6 +6,7 @@ from tracepilot_api.routes.analytics import router as analytics_router
 from tracepilot_api.routes.datasets import router as datasets_router
 from tracepilot_api.routes.health import router as health_router
 from tracepilot_api.routes.identity import router as identity_router
+from tracepilot_api.routes.ingest_extensions import router as ingest_extensions_router
 from tracepilot_api.routes.pricing import router as pricing_router
 from tracepilot_api.routes.prompts_experiments import router as prompts_experiments_router
 from tracepilot_api.routes.runs import label_router as run_labels_router
@@ -36,7 +37,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return
             headers = {k.lower(): v for k, v in scope.get("headers", [])}
             length = headers.get(b"content-length", b"").decode("latin1")
-            limit = 5 * 1024 * 1024 if scope["path"].endswith("/import") else chosen.max_body_bytes
+            if scope["path"] == "/v1/traces/batch":
+                limit = 1024 * 1024
+            elif scope["path"] == "/v1/otlp/v1/traces":
+                limit = 8 * 1024 * 1024
+            else:
+                limit = (
+                    5 * 1024 * 1024 if scope["path"].endswith("/import") else chosen.max_body_bytes
+                )
             if length.isdigit() and int(length) > limit:
                 await self._too_large(send)
                 return
@@ -91,6 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(traces_router)
+    app.include_router(ingest_extensions_router)
     app.include_router(identity_router)
     app.include_router(analytics_router)
     app.include_router(pricing_router)
