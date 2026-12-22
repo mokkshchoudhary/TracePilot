@@ -7,6 +7,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 
+from tracepilot_api.config import get_settings
 from tracepilot_api.security import digest
 
 
@@ -14,7 +15,9 @@ from tracepilot_api.security import digest
 def migration_database_url():
     source = os.environ.get("TEST_DATABASE_URL")
     if not source:
-        pytest.skip("TEST_DATABASE_URL is required for PostgreSQL migration integration tests")
+        # Same default as conftest: the dev server with the disposable tracepilot_test name.
+        dev = urlsplit(get_settings().effective_database_url)
+        source = urlunsplit((dev.scheme, dev.netloc, "/tracepilot_test", dev.query, dev.fragment))
     parts = urlsplit(source)
     base_name = parts.path.lstrip("/")
     name = base_name + "_migration_test"
