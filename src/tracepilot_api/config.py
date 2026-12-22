@@ -39,6 +39,13 @@ class Settings(BaseSettings):
         default=False, validation_alias="TRACEPILOT_EMAIL_NOTIFIER_ENABLED"
     )
     snapshot_key: str | None = Field(default=None, validation_alias="TRACEPILOT_SNAPSHOT_KEY")
+    tracepilot_mode: str = Field(default="private", validation_alias="TRACEPILOT_MODE")
+
+    @model_validator(mode="after")
+    def validate_mode(self):
+        if self.tracepilot_mode not in {"private", "demo"}:
+            raise ValueError("TRACEPILOT_MODE must be 'private' or 'demo'")
+        return self
 
     @model_validator(mode="after")
     def validate_webhook_destination(self):

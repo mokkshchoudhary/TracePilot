@@ -116,6 +116,11 @@
       },
       "AuthStatusOut": {
         "properties": {
+          "demo_mode": {
+            "default": false,
+            "title": "Demo Mode",
+            "type": "boolean"
+          },
           "setup_required": {
             "title": "Setup Required",
             "type": "boolean"
@@ -4399,6 +4404,27 @@
           }
         ],
         "summary": "Audit",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/v1/auth/demo": {
+      "post": {
+        "operationId": "auth_demo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Demo Login",
         "tags": [
           "identity"
         ]

@@ -3,6 +3,7 @@ import { apiGet, resolveProjectId } from "@/lib/server/api";
 import { HeaderControls } from "./header-controls";
 import { SignOutButton } from "./sign-out-button";
 import { NotificationBell } from "./notification-bell";
+import { DemoBanner } from "./demo-banner";
 
 export async function Shell({
   children,
@@ -21,6 +22,7 @@ export async function Shell({
     apiGet("/v1/project", undefined, true, next),
   ]);
   const projects = projectsResult.ok ? projectsResult.data : [];
+  const demoMode = meResult.ok && meResult.data.email === "demo-viewer@example.invalid";
   const selectedId = await awaitProjectCookie(projects);
   const envs = projectResult.ok ? projectResult.data.environments : [];
   const roleByOrg = new Map(
@@ -68,6 +70,7 @@ export async function Shell({
           <SignOutButton />
         </div>
       </header>
+      <DemoBanner active={demoMode} />
       <div className="work-area">
         <aside className="sidebar">
           <div className="side-caption">WORKSPACE</div>
@@ -137,9 +140,11 @@ export async function Shell({
           >
             Experiments
           </Link>
-          <Link className={page === "Settings" ? "nav-link active" : "nav-link"} href="/settings">
-            ⚙ Settings
-          </Link>
+          {!demoMode && (
+            <Link className={page === "Settings" ? "nav-link active" : "nav-link"} href="/settings">
+              ⚙ Settings
+            </Link>
+          )}
           <div className="sidebar-note">
             <span className="live-dot" />
             Connected to TracePilot API

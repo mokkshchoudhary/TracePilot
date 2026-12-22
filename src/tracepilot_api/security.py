@@ -112,7 +112,14 @@ def resolve_principal(
             raise ApiError(404, "not_found", "Project not found.") from None
         project = db.get(Project, project_id)
         membership = db.get(Membership, (project.organization_id, user.id)) if project else None
-        if not project or membership is None:
+        if (
+            not project
+            or membership is None
+            or (
+                request.app.state.settings.tracepilot_mode == "demo"
+                and (not session.is_demo or not project.is_demo)
+            )
+        ):
             raise ApiError(404, "not_found", "Project not found.")
         principal.project_id, principal.role = project_id, membership.role
     return principal
@@ -145,6 +152,8 @@ def require(permission: str) -> Callable:
                 raise ApiError(
                     403, "forbidden", "This credential does not have the required permission."
                 )
+            return principal
+        if principal.session and principal.session.is_demo and permission == "evaluations:run":
             return principal
         if permission in {"traces:read", "prompts:read", "evaluations:run"}:
             if principal.project_id is None:

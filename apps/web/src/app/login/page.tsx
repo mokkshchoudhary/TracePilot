@@ -10,7 +10,7 @@ export default async function LoginPage({
 }) {
   const query = await searchParams;
   const status = await apiGet("/v1/auth/status");
-  if (status.ok && status.data.setup_required) redirect("/setup");
+  if (status.ok && status.data.setup_required && !status.data.demo_mode) redirect("/setup");
   if (status.ok && status.data.user)
     redirect(query.next?.startsWith("/") ? query.next : "/overview");
   const next = query.next?.startsWith("/") ? query.next : "/overview";
@@ -27,10 +27,16 @@ export default async function LoginPage({
             Your session expired. Sign in to continue.
           </p>
         )}
-        <AuthPanel mode="login" next={next} />
-        <p className="muted">
-          <Link href="/setup">First run setup</Link>
-        </p>
+        {status.ok && status.data.demo_mode ? (
+          <AuthPanel mode="login" next="/overview" demoMode />
+        ) : (
+          <AuthPanel mode="login" next={next} />
+        )}
+        {!(status.ok && status.data.demo_mode) && (
+          <p className="muted">
+            <Link href="/setup">First run setup</Link>
+          </p>
+        )}
       </section>
     </main>
   );

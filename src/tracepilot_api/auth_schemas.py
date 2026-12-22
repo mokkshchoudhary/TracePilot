@@ -35,6 +35,7 @@ class LoginOut(BaseModel):
 class AuthStatusOut(BaseModel):
     setup_required: bool
     user: UserOut | None
+    demo_mode: bool = False
 
 
 class OkOut(BaseModel):

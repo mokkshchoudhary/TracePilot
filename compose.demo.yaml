@@ -1,0 +1,28 @@
+services:
+  api:
+    environment:
+      TRACEPILOT_MODE: demo
+  worker:
+    environment:
+      TRACEPILOT_MODE: demo
+  scheduler:
+    environment:
+      TRACEPILOT_MODE: demo
+  web:
+    environment:
+      TRACEPILOT_MODE: demo
+  demo-seed:
+    image: tracepilot-api
+    command: ["python", "-m", "tracepilot_api.seed", "--demo"]
+    environment:
+      TRACEPILOT_MODE: demo
+      TRACEPILOT_DB_HOST: db
+      TRACEPILOT_DB_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-tracepilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tracepilot}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"

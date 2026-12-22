@@ -29,6 +29,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
 
     @app.middleware("http")
+    async def demo_read_only(request: Request, call_next):
+        allowed = {"/v1/auth/demo", "/v1/auth/login", "/v1/auth/logout"}
+        if chosen.tracepilot_mode == "demo" and request.url.path.startswith("/v1/"):
+            if (
+                request.method in {"POST", "PUT", "PATCH", "DELETE"}
+                and request.url.path not in allowed
+            ):
+                import json
+
+                payload = json.dumps(
+                    {
+                        "error": {
+                            "code": "demo_read_only",
+                            "message": (
+                                "The local demo is read-only. "
+                                "Synthetic demo data cannot be changed."
+                            ),
+                            "details": [],
+                        }
+                    }
+                ).encode()
+                return Response(payload, status_code=403, media_type="application/json")
+            if request.method == "POST" and request.url.path == "/v1/auth/setup":
+                import json
+
+                payload = json.dumps(
+                    {
+                        "error": {
+                            "code": "demo_read_only",
+                            "message": "First-run setup is disabled in demo mode.",
+                            "details": [],
+                        }
+                    }
+                ).encode()
+                return Response(payload, status_code=403, media_type="application/json")
+        return await call_next(request)
+
+    @app.middleware("http")
     async def collect_http_metrics(request: Request, call_next):
         started = time.perf_counter()
         response = await call_next(request)

@@ -424,6 +424,16 @@ select:focus-visible {
 .app-shell {
   min-height: 100vh;
 }
+
+.demo-banner {
+  background: #fff4cc;
+  border-bottom: 1px solid #d8b755;
+  color: #513d00;
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0.55rem 1.25rem;
+  text-align: center;
+}
 .topbar {
   height: 76px;
   background: #fff;

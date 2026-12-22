@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 export function AuthPanel({
   mode,
   next = "/overview",
+  demoMode = false,
 }: {
   mode: "setup" | "login";
   next?: string;
+  demoMode?: boolean;
 }) {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -28,7 +30,32 @@ export function AuthPanel({
     router.replace(next);
     router.refresh();
   }
-  return (
+  async function exploreDemo() {
+    setError("");
+    const response = await fetch("/api/tp/v1/auth/demo", { method: "POST" });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setError(result?.error?.message ?? "Unable to open the demo.");
+      return;
+    }
+    router.replace("/overview");
+    router.refresh();
+  }
+  return demoMode ? (
+    <div className="auth-form">
+      <p className="muted">
+        Explore a workspace containing synthetic traces and evaluation data. Changes are disabled.
+      </p>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <button className="button primary" type="button" onClick={exploreDemo}>
+        Explore the read-only demo
+      </button>
+    </div>
+  ) : (
     <form className="auth-form" onSubmit={submit}>
       {mode === "setup" && (
         <label>

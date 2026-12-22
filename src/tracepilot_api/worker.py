@@ -24,6 +24,9 @@ celery_app.conf.update(
 
 @celery_app.task(name="tracepilot.execute_item", acks_late=True, reject_on_worker_lost=True)
 def execute_item(item_id: str):
+    if settings.tracepilot_mode == "demo":
+        log.info("skipping queued evaluation item while demo mode is read-only")
+        return {"skipped": True, "reason": "demo_read_only"}
     from redis import Redis
 
     from tracepilot_api.jobs import execute_item as run
@@ -55,6 +58,8 @@ def execute_item(item_id: str):
 
 @worker_ready.connect
 def recover_on_start(**_kwargs):
+    if settings.tracepilot_mode == "demo":
+        return
     from tracepilot_api.jobs import recover_stalled
 
     recover_stalled()

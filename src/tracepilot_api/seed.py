@@ -16,6 +16,7 @@ from tracepilot_api.services.ingest import ingest
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--dev-keys-file")
+    parser.add_argument("--demo", action="store_true")
     args = parser.parse_args(argv)
     factory = make_session_factory()
     with factory.begin() as db:
@@ -41,6 +42,27 @@ def main(argv=None):
                 project.organization_id = org.id
             projects[name] = project
         project_ids = {name: project.id for name, project in projects.items()}
+        if args.demo:
+            from argon2 import PasswordHasher
+
+            from tracepilot_api.models import Membership, User
+
+            user = db.scalar(select(User).where(User.email == "demo-viewer@example.invalid"))
+            if user is None:
+                user = User(
+                    email="demo-viewer@example.invalid",
+                    display_name="Demo viewer",
+                    password_hash=PasswordHasher().hash(__import__("secrets").token_urlsafe(48)),
+                )
+                db.add(user)
+                db.flush()
+            else:
+                user.disabled_at = None
+            membership = db.get(Membership, (org.id, user.id))
+            if membership is None:
+                db.add(Membership(organization_id=org.id, user_id=user.id, role="viewer"))
+            else:
+                membership.role = "viewer"
     demo_id = project_ids["Synthetic demo"]
     anchor = datetime.now(UTC).replace(microsecond=0)
     with factory() as db:
@@ -124,6 +146,144 @@ def main(argv=None):
     from tracepilot_api.routes.prompts_experiments import seed_demo_prompts
 
     seed_demo_prompts(demo_id, factory)
+    if args.demo:
+        from decimal import Decimal
+
+        from tracepilot_api.models import (
+            AlertRule,
+            Dataset,
+            DatasetSnapshot,
+            EvaluationRun,
+            Experiment,
+            Incident,
+            RunItem,
+            RunResult,
+        )
+
+        now = datetime.now(UTC)
+        with factory.begin() as db:
+            dataset = db.scalar(
+                select(Dataset).where(
+                    Dataset.project_id == demo_id, Dataset.name == "support-smoke-v1"
+                )
+            )
+            snapshot = db.scalar(
+                select(DatasetSnapshot)
+                .where(DatasetSnapshot.dataset_id == dataset.id)
+                .order_by(DatasetSnapshot.version.desc())
+            )
+            config_digest = hashlib.sha256(b"tracepilot-demo-evaluation-v1").hexdigest()
+            run = db.scalar(
+                select(EvaluationRun).where(
+                    EvaluationRun.project_id == demo_id,
+                    EvaluationRun.config_digest == config_digest,
+                )
+            )
+            if run is None:
+                run = EvaluationRun(
+                    project_id=demo_id,
+                    snapshot_id=snapshot.id,
+                    name="Synthetic support smoke evaluation",
+                    config={"evaluators": ["task_completion"], "synthetic": True},
+                    config_digest=config_digest,
+                    status="succeeded",
+                    total_cases=1,
+                    succeeded=1,
+                    created_at=now - timedelta(hours=1),
+                    started_at=now - timedelta(hours=1),
+                    finished_at=now - timedelta(minutes=59),
+                )
+                db.add(run)
+                db.flush()
+                item = RunItem(
+                    project_id=demo_id,
+                    run_id=run.id,
+                    position=0,
+                    external_id="synthetic-support-001",
+                    content={"task": "support", "input": "Synthetic order status request"},
+                    status="succeeded",
+                    attempts=1,
+                    output={"answer": "Synthetic order status confirmed"},
+                    latency_ms=451,
+                    input_tokens=120,
+                    output_tokens=28,
+                    started_at=run.started_at,
+                    finished_at=run.finished_at,
+                )
+                db.add(item)
+                db.flush()
+                db.add(
+                    RunResult(
+                        project_id=demo_id,
+                        run_item_id=item.id,
+                        kind="evaluator",
+                        name="task_completion",
+                        version="1",
+                        result_key=hashlib.sha256(b"tracepilot-demo-result-v1").hexdigest(),
+                        score=Decimal("1.000000"),
+                        passed=True,
+                        explanation="Synthetic fixture completed the expected task.",
+                    )
+                )
+            if not db.scalar(
+                select(Experiment.id).where(
+                    Experiment.project_id == demo_id,
+                    Experiment.name == "Synthetic prompt comparison",
+                )
+            ):
+                db.add(
+                    Experiment(
+                        project_id=demo_id,
+                        name="Synthetic prompt comparison",
+                        status="succeeded",
+                        manifest={
+                            "synthetic": True,
+                            "baseline": "support@1",
+                            "candidate": "support@2",
+                        },
+                        request={"dataset": "support-smoke-v1", "models": ["mock-support-v1"]},
+                        created_at=now - timedelta(hours=2),
+                        finished_at=now - timedelta(hours=1, minutes=45),
+                    )
+                )
+            rule = db.scalar(
+                select(AlertRule).where(
+                    AlertRule.project_id == demo_id,
+                    AlertRule.name == "Synthetic resolved latency alert",
+                )
+            )
+            if rule is None:
+                rule = AlertRule(
+                    project_id=demo_id,
+                    name="Synthetic resolved latency alert",
+                    metric="latency_p95",
+                    comparator="gt",
+                    threshold=Decimal("750"),
+                    min_samples=1,
+                    created_at=now - timedelta(days=1),
+                )
+                db.add(rule)
+                db.flush()
+            if not db.scalar(
+                select(Incident.id).where(
+                    Incident.project_id == demo_id,
+                    Incident.rule_id == rule.id,
+                    Incident.status == "resolved",
+                )
+            ):
+                db.add(
+                    Incident(
+                        project_id=demo_id,
+                        rule_id=rule.id,
+                        status="resolved",
+                        opened_at=now - timedelta(hours=3),
+                        resolved_at=now - timedelta(hours=2, minutes=30),
+                        resolved_reason="recovered",
+                        last_value=Decimal("810"),
+                        peak_value=Decimal("920"),
+                        breach_count=2,
+                    )
+                )
     output = []
     with factory.begin() as db:
         output = []

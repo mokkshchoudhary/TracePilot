@@ -82,7 +82,9 @@ def _secure(request: Request) -> bool:
     }
 
 
-def _login(db: Session, user: User, request: Request, response: Response) -> LoginOut:
+def _login(
+    db: Session, user: User, request: Request, response: Response, *, is_demo: bool = False
+) -> LoginOut:
     settings = request.app.state.settings
     now = datetime.now(UTC)
     raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
@@ -92,6 +94,7 @@ def _login(db: Session, user: User, request: Request, response: Response) -> Log
         csrf_digest=digest(csrf),
         expires_at=now + timedelta(hours=settings.session_idle_hours),
         absolute_expires_at=now + timedelta(days=settings.session_absolute_days),
+        is_demo=is_demo,
     )
     db.add(row)
     db.commit()
@@ -143,7 +146,46 @@ def auth_status(
         user_row = db.get(User, session.user_id) if session else None
         if user_row and not user_row.disabled_at:
             user = _user(user_row)
-    return {"setup_required": count == 0, "user": user}
+    return {
+        "setup_required": count == 0,
+        "user": user,
+        "demo_mode": request.app.state.settings.tracepilot_mode == "demo",
+    }
+
+
+@router.post("/auth/demo", response_model=LoginOut, operation_id="auth_demo")
+def demo_login(request: Request, response: Response, db: Session = Depends(get_db)):
+    if request.app.state.settings.tracepilot_mode != "demo":
+        raise ApiError(404, "not_found", "Demo mode is not enabled.")
+    ip = request.client.host if request.client else "unknown"
+    ip_hash = hashlib.sha256(ip.encode()).hexdigest()
+    since = datetime.now(UTC) - timedelta(minutes=15)
+    attempts = (
+        db.scalar(
+            select(func.count())
+            .select_from(LoginAttempt)
+            .where(
+                LoginAttempt.ip_digest == ip_hash,
+                LoginAttempt.created_at >= since,
+            )
+        )
+        or 0
+    )
+    if attempts >= 30:
+        raise ApiError(
+            429,
+            "rate_limited",
+            "Too many sign-in attempts. Try again later.",
+            {"Retry-After": "900"},
+        )
+    user = db.scalar(
+        select(User).where(User.email == "demo-viewer@example.invalid", User.disabled_at.is_(None))
+    )
+    if user is None:
+        raise ApiError(503, "demo_unavailable", "Synthetic demo data has not been seeded.")
+    db.add(LoginAttempt(subject_digest=email_digest(user.email), ip_digest=ip_hash, succeeded=True))
+    db.commit()
+    return _login(db, user, request, response, is_demo=True)
 
 
 @router.post("/auth/setup", response_model=LoginOut, operation_id="auth_setup")
@@ -459,6 +501,8 @@ def list_projects(
             .where(Membership.user_id == principal.user.id)
             .order_by(Project.created_at)
         ).all()
+        if principal.session and principal.session.is_demo:
+            rows = [project for project in rows if project.is_demo]
     return [
         ProjectIdentityOut(
             id=p.id,

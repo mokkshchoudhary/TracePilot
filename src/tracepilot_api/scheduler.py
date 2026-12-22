@@ -52,6 +52,8 @@ class Scheduler:
         )
 
     def evaluate_once(self, now: datetime | None = None) -> int:
+        if self.settings.tracepilot_mode == "demo":
+            return 0
         now = now or datetime.now(UTC)
         if now.tzinfo is None:
             raise ValueError("scheduler clock must be timezone-aware")
