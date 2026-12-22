@@ -1319,7 +1319,10 @@ export function RunDetail() {
               className="button secondary small"
               onClick={() =>
                 void api<RunItem>(`/v1/runs/${id}/items/${selected.id}`)
-                  .then(setSelected)
+                  // Ignore late responses: the drawer may have been closed or switched meanwhile.
+                  .then((item) =>
+                    setSelected((current) => (current && current.id === item.id ? item : current)),
+                  )
                   .catch((e) => setError(e.message))
               }
             >

@@ -111,6 +111,18 @@ export async function Shell({
           >
             ◷ Evaluations
           </Link>
+          <Link
+            className={page.startsWith("prompts") ? "nav-link active" : "nav-link"}
+            href="/prompts"
+          >
+            Prompts
+          </Link>
+          <Link
+            className={page.startsWith("experiments") ? "nav-link active" : "nav-link"}
+            href="/experiments"
+          >
+            Experiments
+          </Link>
           <Link className={page === "Settings" ? "nav-link active" : "nav-link"} href="/settings">
             ⚙ Settings
           </Link>

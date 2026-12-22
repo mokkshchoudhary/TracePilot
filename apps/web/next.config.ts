@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: { cpus: 1 },
   turbopack: {
     rules: {
       "*.css": {
