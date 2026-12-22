@@ -1,24 +1,48 @@
-import { projectExists } from "@/lib/server/api";
 import { cookies } from "next/headers";
 
-// Temporary Milestone 2 project selection. Cookie contains only the project ID; Milestone 3 uses sessions.
 export async function POST(request: Request) {
-  const isForm = !(request.headers.get("content-type") ?? "").includes("application/json");
+  // Same-origin only: the selection is a UI preference, but cross-site posts have no business here.
+  const origin = request.headers.get("origin");
+  if (origin && new URL(origin).host !== request.headers.get("host"))
+    return Response.json({ error: "Cross-origin request rejected." }, { status: 403 });
   let id: unknown;
   try {
-    id = isForm ? (await request.formData()).get("id") : (await request.json()).id;
+    id = (await request.formData()).get("id");
   } catch {
     return Response.json({ error: "Invalid project request." }, { status: 400 });
   }
-  if (typeof id !== "string" || !(await projectExists(id)))
-    return Response.json({ error: "Unknown project." }, { status: 400 });
-  (await cookies()).set("tp_project", id, {
+  if (typeof id !== "string") return Response.json({ error: "Unknown project." }, { status: 400 });
+  const jar = await cookies();
+  const base = process.env.TRACEPILOT_API_URL ?? "http://127.0.0.1:8000";
+  let response: Response;
+  try {
+    response = await fetch(new URL("/v1/projects", base), {
+      headers: {
+        Cookie: [
+          `tp_session=${jar.get("tp_session")?.value ?? ""}`,
+          `tp_csrf=${jar.get("tp_csrf")?.value ?? ""}`,
+        ].join("; "),
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    });
+  } catch {
+    return Response.json({ error: "TracePilot API is unavailable." }, { status: 503 });
+  }
+  if (!response.ok)
+    return Response.json(
+      { error: "Unable to verify project access." },
+      { status: response.status },
+    );
+  const projects = (await response.json()) as { id: string }[];
+  if (!projects.some((project) => project.id === id))
+    return Response.json({ error: "Unknown project." }, { status: 404 });
+  jar.set("tp_project", id, {
     httpOnly: true,
     sameSite: "lax",
     secure: new URL(request.url).protocol === "https:",
     path: "/",
   });
-  // Form posts (the header switcher) go back to the trace list of the newly selected project.
-  if (isForm) return new Response(null, { status: 303, headers: { Location: "/traces" } });
-  return Response.json({ ok: true });
+  // Relative Location keeps the browser on the host it used (request.url is the bind address).
+  return new Response(null, { status: 303, headers: { Location: "/traces" } });
 }

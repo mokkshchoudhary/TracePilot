@@ -33,10 +33,11 @@ export default async function TraceDetailPage({
     ].flatMap((key) => (typeof q[key] === "string" ? [[key, q[key] as string]] : [])),
   );
   const filterQuery = queryString(filters);
-  const result = await apiGet(`/v1/traces/${encodeURIComponent(id)}`);
+  const next = `/traces/${encodeURIComponent(id)}${filterQuery ? `?${filterQuery}` : ""}`;
+  const result = await apiGet(`/v1/traces/${encodeURIComponent(id)}`, undefined, true, next);
   if (!result.ok && result.kind === "error" && result.status === 404) notFound();
   return (
-    <Shell page="Trace detail" query={filters}>
+    <Shell page="Trace detail" query={filters} next={next}>
       <Link className="back-link" href={`/traces${filterQuery ? `?${filterQuery}` : ""}`}>
         ← All traces
       </Link>

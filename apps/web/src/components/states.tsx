@@ -21,9 +21,7 @@ export function EmptyState({
       <p>{description}</p>
       <div className="command-card">
         <span>Seed synthetic traces</span>
-        <code>
-          uv run python -m tracepilot_api.seed --dev-keys-file .tracepilot/dev-projects.json
-        </code>
+        <code>uv run python -m tracepilot_api.seed</code>
         <span>Or run the support demo</span>
         <code>uv run python examples/support_demo.py</code>
       </div>

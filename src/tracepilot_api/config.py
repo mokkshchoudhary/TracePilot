@@ -1,6 +1,7 @@
 from functools import lru_cache
 from urllib.parse import quote
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,10 +14,15 @@ class Settings(BaseSettings):
     tracepilot_db_port: int = 5432
     postgres_db: str = "tracepilot"
     max_body_bytes: int = 262144
-    cookie_secure: str = "auto"
+    cookie_secure: str = Field(
+        default="auto", validation_alias=AliasChoices("TRACEPILOT_COOKIE_SECURE", "COOKIE_SECURE")
+    )
     session_idle_hours: int = 12
     session_absolute_days: int = 7
-    allowed_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
+    allowed_origins: str = Field(
+        default="http://127.0.0.1:3000,http://localhost:3000",
+        validation_alias=AliasChoices("TRACEPILOT_ALLOWED_ORIGINS", "ALLOWED_ORIGINS"),
+    )
 
     @property
     def origin_set(self) -> set[str]:

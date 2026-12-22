@@ -1,9 +1,16 @@
 "use client";
 
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
 type HeaderControlsProps = {
-  projects: { id: string; name: string }[];
+  projects: {
+    id: string;
+    name: string;
+    organizationId: string;
+    organizationName: string;
+    role: string;
+  }[];
   selected: string;
   environments: string[];
   environment?: string;
@@ -22,6 +29,13 @@ export function HeaderControls({
   startTo,
 }: HeaderControlsProps) {
   const router = useRouter();
+
+  useEffect(() => {
+    if (selected || !projects[0]) return;
+    const body = new FormData();
+    body.set("id", projects[0].id);
+    void fetch("/api/project", { method: "POST", body }).then(() => router.refresh());
+  }, [projects, router, selected]);
 
   function update(values: Record<string, string>) {
     const params = new URLSearchParams(location.search);
@@ -45,14 +59,28 @@ export function HeaderControls({
             id="project-select"
             name="id"
             aria-label="Project"
-            defaultValue={selected}
+            defaultValue={selected || projects[0]?.id || ""}
             onChange={(event) => event.currentTarget.form?.requestSubmit()}
           >
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
+            {Array.from(new Set(projects.map((project) => project.organizationId))).map(
+              (organizationId) => (
+                <optgroup
+                  key={organizationId}
+                  label={
+                    projects.find((project) => project.organizationId === organizationId)
+                      ?.organizationName ?? organizationId
+                  }
+                >
+                  {projects
+                    .filter((project) => project.organizationId === organizationId)
+                    .map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.name} · {project.role}
+                      </option>
+                    ))}
+                </optgroup>
+              ),
+            )}
           </select>
           <noscript>
             <button type="submit">Switch project</button>

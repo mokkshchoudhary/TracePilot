@@ -17,9 +17,10 @@ export default async function SessionsPage({
     p = new URLSearchParams();
   for (const k of ["environment", "start_from", "start_to", "limit", "cursor"])
     if (q[k]) p.set(k, q[k]!);
-  const r = await apiGet("/v1/sessions", p);
+  const next = `/sessions${p.size ? `?${p.toString()}` : ""}`;
+  const r = await apiGet("/v1/sessions", p, true, next);
   return (
-    <Shell page="Sessions" query={q}>
+    <Shell page="Sessions" query={q} next={next}>
       <div className="page-heading">
         <div>
           <div className="eyebrow">

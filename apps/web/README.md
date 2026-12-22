@@ -1,36 +1,15 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TracePilot web
 
-## Getting Started
+The Next.js dashboard uses the FastAPI account session. The browser never receives project keys or the `tp_session` cookie; writes include the readable `tp_csrf` token. `tp_project` stores only the selected project UUID.
 
-First, run the development server:
+## Local development
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+From this directory, run `npm ci`, then `npm run dev -- --port 3010`. Run the API from the repository root with `TRACEPILOT_ALLOWED_ORIGINS=http://127.0.0.1:3010` and port 8010. On a fresh database open `http://127.0.0.1:3010/setup` to create the first owner. Later visits use `/login`.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Browser tests
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+`npm run e2e` connects to local PostgreSQL, creates a dedicated `tracepilot_e2e` database, drops and recreates only that explicitly named database, applies migrations, and seeds synthetic demo traces. The API and web test servers use ports 8010 and 3010. The runner does not start or stop PostgreSQL and does not read `.tracepilot/dev-projects.json` or use project API keys.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The E2E database name is hard-coded and guarded in `e2e/global-setup.ts`; do not change it to a development or production database. `POSTGRES_USER` and `POSTGRES_PASSWORD` must be configured as for the repository Compose database.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Run frontend checks with `npm run format`, `npm run test`, `npm run lint`, `npm run typecheck`, `npm run check:api`, `npm run build`, then `npm run e2e`.

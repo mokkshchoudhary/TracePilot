@@ -21,10 +21,11 @@ export default async function SessionDetail({
       ),
     ),
     suffix = queryString(filters),
-    r = await apiGet(`/v1/sessions/${encodeURIComponent(id)}`);
+    next = `/sessions/${encodeURIComponent(id)}${suffix ? `?${suffix}` : ""}`,
+    r = await apiGet(`/v1/sessions/${encodeURIComponent(id)}`, undefined, true, next);
   if (!r.ok && r.kind === "error" && r.status === 404) notFound();
   return (
-    <Shell page="Session detail" query={filters}>
+    <Shell page="Session detail" query={filters} next={next}>
       <Link className="back-link" href={`/sessions${suffix ? `?${suffix}` : ""}`}>
         ← All sessions
       </Link>

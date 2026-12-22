@@ -1191,6 +1191,235 @@ select:focus-visible {
     gap: 6px;
   }
 }
+.user-menu {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #465762;
+  font-size: 12px;
+}
+.quiet-button {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  color: #465762;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.quiet-button:hover {
+  background: #f4f7f8;
+}
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: linear-gradient(135deg, #f5f8f8, #eef5f4);
+}
+.auth-card {
+  width: min(100%, 470px);
+  padding: 36px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 18px 50px #17384712;
+}
+.auth-card h1 {
+  margin: 10px 0 4px;
+  font-size: 28px;
+  letter-spacing: -0.8px;
+}
+.auth-card > p {
+  color: #71808a;
+}
+.auth-form,
+.identity-form {
+  display: grid;
+  gap: 15px;
+  margin-top: 22px;
+}
+.auth-form label,
+.identity-form label,
+.settings-toolbar label,
+.inline-form label {
+  display: grid;
+  gap: 6px;
+  color: #40515d;
+  font-size: 12px;
+  font-weight: 650;
+}
+.auth-form input,
+.identity-form input,
+.identity-form select,
+.settings-toolbar select,
+.inline-form input,
+.inline-form select,
+.settings-row select {
+  min-height: 39px;
+  padding: 8px 10px;
+  border: 1px solid #d7e0e4;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+.form-error {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--red-light);
+  color: #9e2c32 !important;
+}
+.form-success {
+  color: #19775f;
+}
+.settings-card {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+}
+.settings-toolbar {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.settings-toolbar select {
+  min-width: 220px;
+}
+.settings-tabs {
+  display: flex;
+  gap: 5px;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+}
+.settings-tabs button {
+  padding: 11px 13px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #64737d;
+  white-space: nowrap;
+}
+.settings-tabs button.selected {
+  border-bottom-color: var(--teal);
+  color: #116d69;
+  font-weight: 700;
+}
+.settings-card h2 {
+  margin: 22px 0 14px;
+  font-size: 17px;
+}
+.inline-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 14px;
+  background: #f8fafb;
+  border: 1px solid #edf0f2;
+  border-radius: 7px;
+}
+.inline-form fieldset {
+  display: flex;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.inline-form fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+.settings-list {
+  border-top: 1px solid var(--line);
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  justify-content: space-between;
+  min-height: 60px;
+  padding: 10px 4px;
+  border-bottom: 1px solid #edf0f2;
+}
+.settings-row > div {
+  display: grid;
+  gap: 3px;
+}
+.settings-row small {
+  color: #788790;
+}
+.settings-row code {
+  font-size: 11px;
+  color: #64737d;
+}
+.secret-panel {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid #d6e9e3;
+  border-radius: 7px;
+  background: #f4faf7;
+}
+.secret-panel p {
+  margin: 0;
+  color: #677982;
+  font-size: 12px;
+}
+.secret-panel code {
+  overflow-wrap: anywhere;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid #e0e9e5;
+  border-radius: 5px;
+}
+.secret-panel button {
+  justify-self: start;
+}
+@media (max-width: 900px) {
+  .user-menu {
+    gap: 8px;
+  }
+  .user-menu > span {
+    display: none;
+  }
+  .settings-row {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 640px) {
+  .topbar {
+    padding: 0 14px;
+    gap: 8px;
+  }
+  .brand {
+    font-size: 17px;
+  }
+  .header-controls {
+    gap: 5px;
+  }
+  .control-label select {
+    min-width: 105px;
+  }
+  .user-menu > a {
+    display: none;
+  }
+  .auth-card {
+    padding: 25px 20px;
+  }
+  .settings-card {
+    padding: 12px;
+  }
+  .inline-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
 .header-control-wrap {
   display: flex;
   flex-direction: column;

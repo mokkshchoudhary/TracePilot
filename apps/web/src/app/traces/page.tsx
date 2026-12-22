@@ -47,10 +47,11 @@ export default async function TracesPage({ searchParams }: { searchParams: Query
   for (const key of filterKeys) {
     if (query[key]) params.set(key, query[key]!);
   }
-  const result = await apiGet("/v1/traces", params);
+  const next = `/traces${params.size ? `?${params.toString()}` : ""}`;
+  const result = await apiGet("/v1/traces", params, true, next);
 
   return (
-    <Shell page="Traces" query={query}>
+    <Shell page="Traces" query={query} next={next}>
       <div className="page-heading">
         <div>
           <div className="eyebrow">
