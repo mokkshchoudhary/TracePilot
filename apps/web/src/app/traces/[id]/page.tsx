@@ -5,6 +5,7 @@ import { ApiErrorState } from "@/components/states";
 import { Status } from "@/components/status";
 import { SpanExplorer } from "@/components/span-explorer";
 import { CopyButton } from "@/components/copy-button";
+import { IncompleteTraceBanner } from "@/components/incomplete-trace-banner";
 import { spanDepth } from "@/lib/explorer";
 import { apiGet } from "@/lib/server/api";
 import { duration, shortId, tokens, utc, queryString } from "@/lib/format";
@@ -62,6 +63,10 @@ export default async function TraceDetailPage({
               Create test case
             </Link>
           </div>
+          <IncompleteTraceBanner
+            incomplete={result.data.incomplete}
+            reason={result.data.incomplete_reason}
+          />
           <section className="summary-grid">
             <article>
               <span>ENVIRONMENT</span>

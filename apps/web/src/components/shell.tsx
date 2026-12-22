@@ -2,6 +2,7 @@ import Link from "next/link";
 import { apiGet, resolveProjectId } from "@/lib/server/api";
 import { HeaderControls } from "./header-controls";
 import { SignOutButton } from "./sign-out-button";
+import { NotificationBell } from "./notification-bell";
 
 export async function Shell({
   children,
@@ -62,6 +63,7 @@ export async function Shell({
           service={query.service}
         />
         <div className="user-menu">
+          <NotificationBell />
           <span>{meResult.ok ? meResult.data.display_name : "Account"}</span>
           <SignOutButton />
         </div>
@@ -98,6 +100,18 @@ export async function Shell({
             href={withQuery("/sessions")}
           >
             ◷ Sessions
+          </Link>
+          <Link
+            className={page.startsWith("Alerts") ? "nav-link active" : "nav-link"}
+            href="/alerts"
+          >
+            ◉ Alerts
+          </Link>
+          <Link
+            className={page.startsWith("Incidents") ? "nav-link active" : "nav-link"}
+            href="/incidents"
+          >
+            ◉ Incidents
           </Link>
           <Link
             className={page.startsWith("datasets") ? "nav-link active" : "nav-link"}
