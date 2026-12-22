@@ -1,5 +1,7 @@
 # TracePilot
 
+[![CI](https://github.com/mokkshchoudhary/TracePilot/actions/workflows/ci.yml/badge.svg)](https://github.com/mokkshchoudhary/TracePilot/actions/workflows/ci.yml)
+
 TracePilot is a local, self-hostable developer workspace for tracing and evaluating AI applications: inspect a slow or failed request, turn it into a sanitised test case, compare prompt versions, and run a CI quality gate. The included examples and seeded workspace use synthetic data. The default demo works offline and needs no LLM account, cloud credentials, or GPU.
 
 ![Overview dashboard with request, latency, cost and quality metrics](docs/screenshots/readme-overview.png)

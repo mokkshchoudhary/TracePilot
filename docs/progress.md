@@ -48,13 +48,30 @@ All seven milestones are implemented and locally verified. The open items are li
 
 ## Not verified / limitations
 
-- **GitHub Actions**: the workflow passes actionlint locally, but its runs on GitHub could not be checked from here (private repository; no `gh` login). Recovery: open the repository's Actions tab, or run `gh run list --repo mokkshchoudhary/TracePilot` after `gh auth login`.
 - Live providers (OpenAI-compatible, Ollama) were exercised only against local HTTP fixtures, never against live services.
 - The Terraform example is validated (`fmt`, `init -backend=false`, `validate`) but has never been applied; no live deployment exists.
 - Prometheus counters are per process when the API runs with several workers (no multiprocess mode).
 - Celery workers on Windows hosts use `--pool=solo`; containers use prefork.
 - More known limitations are listed in `docs/limitations.md`.
 
+## CI and follow-up fixes (2026-12-22, after the acceptance run)
+
+An earlier version of this ledger said the GitHub Actions runs could not be checked because `gh` was not logged in. That was wrong: `gh` was logged in, and all 17 runs up to that point had failed. The causes and the other problems found while fixing them:
+
+| Problem | Fix |
+| --- | --- |
+| The test job used one name for the development and test databases, so the safety guard stopped every run. Integration tests had never run on Linux. | Separate names. |
+| `tsc` needs types that Next.js generates, which a fresh clone does not have. | `npm run typecheck` generates them first. |
+| Two tests wrote to `.tmp/`, which only existed on the original machine. | They use pytest's temporary directory. |
+| `docker compose ... compose.demo.yaml up --wait` exited 1 although the stack was up. | `web` waits for the one-shot seed. |
+| The demo's "finished experiment" had no arms or results, so its comparison page never loaded. | The seed runs a real offline experiment (24 cases x 2 prompts). |
+| One unpriced span blanked a whole bucket of the cost chart. | The bucket shows its priced total and is marked partial. |
+| `validate.ps1` and `smoke.ps1` used PowerShell's reserved `$Args`; `tasks.py` could not start npm on Windows. These scripts had only been parsed, never run. | Fixed, then run from a fresh copy. |
+
+**Result:** run [51063198986](https://github.com/mokkshchoudhary/TracePilot/actions/runs/51063198986) on commit `883ea72` passed all four jobs on GitHub's Ubuntu runners: `python` (433 passed, 87% coverage), `web` (46 passed, build), `gate` (good prompt exits 0, weak prompt exits 1, missing dataset exits 2) and `e2e` (7 passed).
+
+`setup.ps1` (twice), `start.ps1`, `seed.ps1`, `smoke.ps1`, `shutdown.ps1` and `validate.ps1 -SkipE2E` (11 steps) were each run on Windows from a fresh copy in an isolated Compose project, and all exited 0.
+
 ## Next unfinished action
 
-None required by AGENTS.md. Optional: check the GitHub Actions run on the pushed commits, then stop or remove the verification stack (`docker compose -p tracepilot-verify --env-file artifacts/acceptance/verify.env stop`; its volumes hold about 1.5 M synthetic benchmark spans).
+None required by AGENTS.md.
