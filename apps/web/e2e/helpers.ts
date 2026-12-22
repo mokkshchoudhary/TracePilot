@@ -19,3 +19,10 @@ export async function ensureOwnerSession(page: Page) {
   }
   await expect(page).toHaveURL(/\/overview|\/traces/);
 }
+
+// Session mutations through the proxy need the double-submit CSRF header, like the UI sends.
+export async function csrfHeaders(page: Page): Promise<Record<string, string>> {
+  const cookies = await page.context().cookies();
+  const csrf = cookies.find((cookie) => cookie.name === "tp_csrf")?.value ?? "";
+  return { "X-CSRF-Token": decodeURIComponent(csrf) };
+}

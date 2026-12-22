@@ -8,6 +8,8 @@ import { CopyButton } from "@/components/copy-button";
 import { IncompleteTraceBanner } from "@/components/incomplete-trace-banner";
 import { spanDepth } from "@/lib/explorer";
 import { apiGet } from "@/lib/server/api";
+import { selectedProjectRole } from "@/lib/server/role";
+import { ReplayPanel } from "@/components/replay-workspace";
 import { duration, shortId, tokens, utc, queryString } from "@/lib/format";
 export const instant = false;
 export default async function TraceDetailPage({
@@ -35,7 +37,10 @@ export default async function TraceDetailPage({
   );
   const filterQuery = queryString(filters);
   const next = `/traces/${encodeURIComponent(id)}${filterQuery ? `?${filterQuery}` : ""}`;
-  const result = await apiGet(`/v1/traces/${encodeURIComponent(id)}`, undefined, true, next);
+  const [result, role] = await Promise.all([
+    apiGet(`/v1/traces/${encodeURIComponent(id)}`, undefined, true, next),
+    selectedProjectRole(),
+  ]);
   if (!result.ok && result.kind === "error" && result.status === 404) notFound();
   return (
     <Shell page="Trace detail" query={filters} next={next}>
@@ -162,6 +167,19 @@ export default async function TraceDetailPage({
               rootDuration={result.data.duration_ms}
               traceId={id}
             />
+          )}
+          <ReplayPanel
+            traceId={id}
+            snapshotId={
+              typeof result.data.snapshot?.id === "string" ? result.data.snapshot.id : undefined
+            }
+            canReplay={role === "owner" || role === "developer"}
+          />
+          {typeof q.replay_of === "string" && (
+            <p className="replay-origin-link">
+              This replay was created from{" "}
+              <Link href={`/traces/${encodeURIComponent(q.replay_of)}`}>{q.replay_of}</Link>.
+            </p>
           )}
         </>
       ) : (

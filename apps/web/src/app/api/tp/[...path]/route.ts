@@ -38,7 +38,8 @@ async function forward(request: Request, context: { params: Promise<{ path: stri
       { error: { code: "method_not_allowed", message: "Method not allowed." } },
       { status: 405 },
     );
-  const projectId = await resolveProjectId();
+  // An explicit project header (e.g. settings for a chosen project) wins; the API authorises it.
+  const projectId = request.headers.get("x-tracepilot-project") ?? (await resolveProjectId());
   const target = new URL(
     `/${path.map(encodeURIComponent).join("/")}`,
     process.env.TRACEPILOT_API_URL ?? "http://127.0.0.1:8000",

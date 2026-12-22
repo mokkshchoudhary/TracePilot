@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { csrfHeader } from "@/lib/csrf";
 import { OneTimeSecret } from "./one-time-secret";
 import { RoleControl } from "./role-control";
+import { PrivacySettings } from "./privacy-settings";
 
 type Org = { id: string; name: string; role: string };
 type Project = { id: string; organization_id: string; name: string };
@@ -23,7 +24,15 @@ type Price = {
   effective_to: string | null;
   is_fictional: boolean;
 };
-const tabs = ["Members", "Invitations", "Projects", "Project keys", "Pricing", "Audit log"];
+const tabs = [
+  "Members",
+  "Invitations",
+  "Projects",
+  "Project keys",
+  "Pricing",
+  "Privacy",
+  "Audit log",
+];
 export function SettingsPanel() {
   const router = useRouter();
   const [orgs, setOrgs] = useState<Org[]>([]);
@@ -561,6 +570,7 @@ export function SettingsPanel() {
           </div>
         </>
       )}
+      {tab === "Privacy" && <PrivacySettings projectId={projectId} role={role} />}
       <button className="button" onClick={() => void load()}>
         Retry / refresh
       </button>
