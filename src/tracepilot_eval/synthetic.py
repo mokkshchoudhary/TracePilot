@@ -208,7 +208,7 @@ def generate_datasets(output: str | Path, seed: int = DEFAULT_SEED) -> dict[str,
         "support-smoke-v1.jsonl": smoke,
     }
     hashes: dict[str, str] = {}
-    counts: dict[str, dict[str, int]] = {}
+    counts: dict[str, dict[str, int | str]] = {}
     for filename, cases in files.items():
         payload = export_jsonl(cases).encode("utf-8")
         (target / filename).write_bytes(payload)

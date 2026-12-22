@@ -6,7 +6,7 @@ import builtins
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import jsonschema
 import regex
@@ -186,11 +186,11 @@ def _length(case: EvaluationCase, output: Any, config: dict[str, Any]) -> EvalRe
     return _result(score, _threshold(config, 1), f"Output length is {size} {unit}.")
 
 
-def _call_data(output: Any) -> list[tuple[str, dict[str, Any]]]:
+def _call_data(output: Any) -> builtins.list[tuple[str, dict[str, Any]]]:
     calls = getattr(output, "tool_calls", []) or []
     return [
         (
-            getattr(call, "name", call.get("name") if isinstance(call, dict) else ""),
+            getattr(call, "name", call.get("name", "") if isinstance(call, dict) else ""),
             getattr(call, "arguments", call.get("arguments", {}) if isinstance(call, dict) else {}),
         )
         for call in calls
@@ -198,10 +198,10 @@ def _call_data(output: Any) -> list[tuple[str, dict[str, Any]]]:
 
 
 def _tool_choice(case: EvaluationCase, output: Any, config: dict[str, Any]) -> EvalResult:
-    expected = [tool.name for tool in (case.expected_tools or ())]
+    expected: builtins.list[str] = [tool.name for tool in (case.expected_tools or ())]
     actual = [name for name, _ in _call_data(output)]
     if config.get("expected_names") is not None:
-        expected = config["expected_names"]
+        expected = cast(builtins.list[str], config["expected_names"])
     score = 1.0 if actual == expected else 0.0
     return _result(
         score,
@@ -294,7 +294,7 @@ def _citation(case: EvaluationCase, output: Any, config: dict[str, Any]) -> Eval
 
 
 def _task_completion(case: EvaluationCase, output: Any, config: dict[str, Any]) -> EvalResult:
-    checks: list[float] = []
+    checks: builtins.list[float] = []
     if case.expected_label == "fail" and case.metadata.get("should_refuse"):
         text = getattr(output, "text", "") or ""
         checks.append(
@@ -358,7 +358,7 @@ def _register(
     }
     schema = {
         "type": "object",
-        "properties": {**_COMMON["properties"], **props},
+        "properties": {**cast(dict[str, Any], _COMMON["properties"]), **props},
         "required": [key for key in props if key not in optional],
         "additionalProperties": False,
     }
@@ -496,11 +496,11 @@ def get(name: str, version: str | None = None) -> Evaluator:
         raise KeyError(f"Unknown evaluator {name!r} version {selected!r}") from exc
 
 
-def list() -> list[Evaluator]:
+def list() -> builtins.list[Evaluator]:
     return sorted(_REGISTRY.values(), key=lambda evaluator: evaluator.name)
 
 
-def aggregate(results: list[EvalResult]) -> AggregateResult:
+def aggregate(results: builtins.list[EvalResult]) -> AggregateResult:
     scored = [result for result in results if not result.skipped and result.score is not None]
     skipped = sum(result.skipped for result in results)
     if not scored:

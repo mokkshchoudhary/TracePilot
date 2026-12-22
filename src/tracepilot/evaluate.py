@@ -256,7 +256,7 @@ def run_evaluation(
             comparison = response.json()
             result.arms, result.pair = comparison.get("arms", []), comparison.get("pair", {})
             result.missing = list(comparison.get("missing_evidence", []))
-            baseline_metrics = next(
+            baseline_metrics: dict[str, Any] = next(
                 (arm.get("metrics", {}) for arm in result.arms if arm.get("arm") == baseline_arm),
                 {},
             )
@@ -269,7 +269,7 @@ def run_evaluation(
             result.missing.extend(gate_missing)
             if result.missing:
                 result.code = 2
-            elif any(gate["result"] == "fail" for gate in result.gates):
+            elif any(gate["result"] == "fail" for gate in (result.gates or [])):
                 result.code = 1
             else:
                 result.code = 0
@@ -297,16 +297,17 @@ def _render_report(result: EvaluationResult) -> tuple[dict[str, Any], str]:
         failures=str(sum(g["result"] == "fail" for g in result.gates or [])),
         errors=str(bool(result.missing)),
     )
-    for gate in result.gates or []:
+    gates = result.gates or []
+    for gate in gates:
         case = ET.SubElement(suite, "testcase", classname="quality_gate", name=gate["name"])
         if gate["result"] == "fail":
             node = ET.SubElement(
                 case, "failure", message=f"threshold {gate['threshold']}; actual {gate['actual']}"
             )
-            node.text = ", ".join((result.pair or {}).get("regressed_case_ids", []))
+            node.text = ", ".join((result.pair or {}).get("regressed_case_ids") or [])
         if gate["result"] == "missing":
             ET.SubElement(case, "error", message="required evidence is missing")
-        elif result.missing and gate is result.gates[0]:
+        elif result.missing and gate is gates[0]:
             ET.SubElement(case, "error", message="; ".join(result.missing))
     if result.missing and not result.gates:
         case = ET.SubElement(suite, "testcase", classname="evaluation", name="evidence")

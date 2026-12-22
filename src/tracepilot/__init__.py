@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 import httpx
 
@@ -97,7 +97,7 @@ class Span:
 
     def __exit__(
         self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: object
-    ) -> bool:
+    ) -> Literal[False]:
         if exc is not None:
             self.status = "error"
             self.set_error_type(type(exc).__name__)
@@ -111,7 +111,7 @@ class Span:
 
     async def __aexit__(
         self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: object
-    ) -> bool:
+    ) -> Literal[False]:
         return self.__exit__(exc_type, exc, tb)
 
     def _finish(self) -> None:
@@ -206,7 +206,7 @@ class TracePilot:
         )
         self._worker.start()
         atexit.register(self.flush, 1.0)
-        self._prompts = None
+        self._prompts: Any = None
 
     @property
     def prompts(self):
@@ -320,7 +320,11 @@ class TracePilot:
                         first, self._pending_payload = self._pending_payload, None
                     else:
                         try:
-                            first = self._queue.get(timeout=self.batch_max_delay)
+                            queued = self._queue.get(timeout=self.batch_max_delay)
+                            if queued is None:
+                                self._queue.task_done()
+                                return
+                            first = queued
                         except queue.Empty:
                             if self._closed:
                                 return

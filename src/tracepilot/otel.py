@@ -85,7 +85,10 @@ class AllowlistSpanProcessor:
         self._downstream.on_start(span, parent_context)
 
     def on_end(self, span: Any) -> None:
-        self._downstream.on_end(_SanitizedSpan(span, self._allowed))
+        sanitized = _SanitizedSpan(span, self._allowed)
+        # OTel's runtime contract is structural, but its stub requires the concrete
+        # SDK ReadableSpan class even though this proxy forwards every other field.
+        self._downstream.on_end(sanitized)  # type: ignore[arg-type]  # sanitized proxy implements ReadableSpan's attributes
 
     def shutdown(self) -> None:
         self._downstream.shutdown()

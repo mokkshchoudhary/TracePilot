@@ -158,6 +158,11 @@ def validate_case(value: Any) -> tuple[EvaluationCase | None, list[str]]:
         errors.append("metadata must contain JSON values")
     if errors:
         return None, errors
+    # Validation above establishes these required fields; keep their types explicit
+    # for mypy because the source mapping is intentionally treated as untrusted.
+    assert isinstance(external_id, str)
+    assert isinstance(task, str)
+    assert isinstance(content, dict)
     return EvaluationCase(
         external_id=external_id,
         task=task,
