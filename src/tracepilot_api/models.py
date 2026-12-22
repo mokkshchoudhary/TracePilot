@@ -20,6 +20,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -281,3 +282,108 @@ class ModelPrice(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class Dataset(Base):
+    __tablename__ = "datasets"
+    __table_args__ = (
+        UniqueConstraint("project_id", "name", name="uq_dataset_project_name"),
+        UniqueConstraint("project_id", "id", name="uq_dataset_project_id"),
+        CheckConstraint("name ~ '^[a-z0-9][a-z0-9_.-]{0,63}$'", name="ck_dataset_name"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(512))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DatasetCase(Base):
+    __tablename__ = "dataset_cases"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "dataset_id"], ["datasets.project_id", "datasets.id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("dataset_id", "external_id", name="uq_dataset_case_external"),
+        CheckConstraint(
+            "octet_length(jsonb_build_object('external_id', external_id, 'task', task, "
+            "'input', input, 'reference_answer', reference_answer, 'expected_tools', "
+            "expected_tools, 'documents', documents, 'tags', tags, 'source_trace_id', "
+            "source_trace_id, 'expected_label', expected_label, 'metadata', metadata)::text) "
+            "<= 65536",
+            name="ck_dataset_case_size",
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    external_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    task: Mapped[str] = mapped_column(String(64), nullable=False)
+    input: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    reference_answer: Mapped[dict | str | None] = mapped_column(JSONB)
+    expected_tools: Mapped[list | None] = mapped_column(JSONB)
+    documents: Mapped[list | None] = mapped_column(JSONB)
+    tags: Mapped[list[str]] = mapped_column(ARRAY(String()), nullable=False, default=list)
+    source_trace_id: Mapped[str | None] = mapped_column(String(32))
+    expected_label: Mapped[str] = mapped_column(String(16), nullable=False, default="pass")
+    metadata_json: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class DatasetSnapshot(Base):
+    __tablename__ = "dataset_snapshots"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "dataset_id"], ["datasets.project_id", "datasets.id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("id", "project_id", name="uq_dataset_snapshot_id_project"),
+        UniqueConstraint("dataset_id", "version", name="uq_dataset_snapshot_version"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    case_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(256))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class SnapshotCase(Base):
+    __tablename__ = "snapshot_cases"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["snapshot_id", "project_id"],
+            ["dataset_snapshots.id", "dataset_snapshots.project_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("snapshot_id", "position", name="uq_snapshot_case_position"),
+        UniqueConstraint("snapshot_id", "external_id", name="uq_snapshot_case_external"),
+    )
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    external_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    content: Mapped[dict] = mapped_column(JSONB, nullable=False)

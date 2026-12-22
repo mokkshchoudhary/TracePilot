@@ -118,6 +118,9 @@ def main(argv=None):
                     )
                     span.cached_input_tokens = 30 if n % 3 == 0 else None
             ingest(db, demo_id, payload)
+    from tracepilot_api.datasets import load_synthetic
+
+    load_synthetic(demo_id, factory=make_session_factory())
     output = []
     with factory.begin() as db:
         output = []

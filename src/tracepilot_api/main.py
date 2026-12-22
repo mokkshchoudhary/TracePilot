@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from tracepilot_api.config import Settings, get_settings
 from tracepilot_api.errors import install_error_handlers
 from tracepilot_api.routes.analytics import router as analytics_router
+from tracepilot_api.routes.datasets import router as datasets_router
 from tracepilot_api.routes.health import router as health_router
 from tracepilot_api.routes.identity import router as identity_router
 from tracepilot_api.routes.pricing import router as pricing_router
@@ -32,7 +33,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return
             headers = {k.lower(): v for k, v in scope.get("headers", [])}
             length = headers.get(b"content-length", b"").decode("latin1")
-            if length.isdigit() and int(length) > chosen.max_body_bytes:
+            limit = 5 * 1024 * 1024 if scope["path"].endswith("/import") else chosen.max_body_bytes
+            if length.isdigit() and int(length) > limit:
                 await self._too_large(send)
                 return
             chunks, total, more = [], 0, True
@@ -40,7 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 message = await receive()
                 chunk = message.get("body", b"")
                 total += len(chunk)
-                if total > chosen.max_body_bytes:
+                if total > limit:
                     await self._too_large(send)
                     return
                 chunks.append(chunk)
@@ -89,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(identity_router)
     app.include_router(analytics_router)
     app.include_router(pricing_router)
+    app.include_router(datasets_router)
     return app
 
 

@@ -199,3 +199,32 @@ def require_project_write(
 
 require_project.permission = "traces:read"
 require_project_write.permission = "traces:write"
+
+
+def require_dataset_read(
+    principal: Principal = Depends(resolve_principal),  # noqa: B008
+) -> Principal:
+    """Dataset read access: normal project readers, plus evaluations:run keys."""
+    if principal.project_id is None:
+        raise ApiError(404, "not_found", "Project not found.")
+    if principal.kind == "key":
+        scopes = principal.key.scopes or []
+        if not {"traces:read", "evaluations:run"}.intersection(scopes):
+            raise ApiError(
+                403, "forbidden", "This credential does not have the required permission."
+            )
+    elif principal.role not in ROLE_PERMISSIONS["project:read"]:
+        raise ApiError(403, "forbidden", "This account does not have the required permission.")
+    return principal
+
+
+require_dataset_read.permission = "project:read"
+
+
+def require_dataset_project(
+    principal: Principal = Depends(require_dataset_read),  # noqa: B008
+) -> uuid.UUID:
+    return principal.project_id
+
+
+require_dataset_project.permission = "project:read"
