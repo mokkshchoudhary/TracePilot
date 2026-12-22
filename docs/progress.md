@@ -2,19 +2,19 @@
 
 Work is delegated to Codex agents through gaffer task briefs (`.gaffer/tasks/*.md`, local only); every result below was re-verified by running the commands listed. "Verified" means a command was run on this machine and its output observed.
 
-## Status by milestone (updated 2026-12-22 03:20 UTC)
+## Status by milestone (updated 2026-12-22 06:00 UTC)
 
 | Milestone | State | Evidence |
 | --- | --- | --- |
 | 1. Trace end to end | Done, verified | Demo exit 0 on port 8010; integration tests on real PostgreSQL |
 | 2. Trace explorer | Done, verified | 29 API tests; Playwright: filters, span deep link, tied-timestamp pagination, project isolation, no key in page/JS; `docs/screenshots/m2-*.png` |
 | 3. Accounts, analytics | Done, verified | Identity API (sessions, CSRF, origins, rate limits, roles, invitations, scoped keys, audit) + pricing/analytics API: 250 Python tests; web: setup/login/invite/settings/overview/models/costs; Playwright 2 specs green; `docs/screenshots/m3-*.png` |
-| 4. Datasets, evaluation | Eval library (530 synthetic cases, 14 evaluators, simulated judge, agreement, mock + OpenAI-compatible + Ollama adapters; 112 tests) and datasets API (snapshots, JSONL import/export; 276 Python tests total) done. Runs/Celery API in progress; web queued | `datasets/synthetic/MANIFEST.json` |
-| 5. Prompts, experiments, CI | CLI `tracepilot evaluate` + SDK prompt client done against a fixed contract (53 tests); server API brief ready; CI workflow queued | `docs/cli.md` |
+| 4. Datasets, evaluation | Done, verified | 530 synthetic cases; evaluator registry + simulated judge + agreement; datasets/snapshots API; Celery runs with recovery, idempotent results, retries, semaphores, cancellation, SSE (real worker in tests); web datasets/runs/review; Playwright spec 03 green; `docs/screenshots/m4-*.png` |
+| 5. Prompts, experiments, CI | Done, verified | Prompts (immutable versions, diff, labels, rollback), experiments (preview, frozen manifest, comparison, CSV/JSON, reruns), atomic budget reservations; real 3,000-configuration run in tests; CLI gate exit codes 0/1/2; web prompts/experiments/compare (Playwright spec 04 green); GitHub Actions workflow (actionlint clean) |
 | 6. Instrumentation, incidents, replay | SDK batching/retry/sampling/OTel allowlist done; 3 example apps done; server batch/OTLP brief ready; incidents/replay queued | `examples/README.md` |
-| 7. Release, benchmarks | Terraform example validated in Docker; benchmark tooling done (no measured numbers yet); mypy clean for SDK/eval; Docker images + full compose in progress | `infrastructure/terraform`, `benchmarks/` |
+| 7. Release, benchmarks | In progress: Terraform validated; benchmark tooling (no numbers yet); Docker images + compose (build verified); monitoring profile (promtool-validated); operations scripts; mypy clean for SDK/eval | `infrastructure/`, `benchmarks/`, `scripts/` |
 
-Git: pushed to https://github.com/mokkshchoudhary/TracePilot (`main`), latest `785f79f`.
+Git: pushed to https://github.com/mokkshchoudhary/TracePilot (`main`), latest `6e27eeb`.
 ## Milestone 1
 
 ### Completed requirements
