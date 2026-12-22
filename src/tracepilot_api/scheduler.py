@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 from tracepilot_api.config import get_settings
 from tracepilot_api.models import SchedulerState
+from tracepilot_api.retention import delete_expired
 from tracepilot_api.services.alerts import evaluate_once as evaluate_rules
 from tracepilot_api.services.alerts import prune_evaluations
 from tracepilot_api.services.webhooks import deliver_pending
@@ -23,6 +24,9 @@ def register_housekeeping(job: Callable) -> Callable:
     if job not in HOUSEKEEPING:
         HOUSEKEEPING.append(job)
     return job
+
+
+register_housekeeping(delete_expired)
 
 
 def _builtin_jobs(db, now: datetime) -> None:

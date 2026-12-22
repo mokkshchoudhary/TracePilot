@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     email_notifier_enabled: bool = Field(
         default=False, validation_alias="TRACEPILOT_EMAIL_NOTIFIER_ENABLED"
     )
+    snapshot_key: str | None = Field(default=None, validation_alias="TRACEPILOT_SNAPSHOT_KEY")
 
     @model_validator(mode="after")
     def validate_webhook_destination(self):

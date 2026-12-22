@@ -201,6 +201,7 @@ class Trace(Base):
     ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(8), nullable=False)
     payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    replay_of_trace_id: Mapped[str | None] = mapped_column(String(32))
     incomplete: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
@@ -493,6 +494,11 @@ class DatasetCase(Base):
     __table_args__ = (
         ForeignKeyConstraint(
             ["project_id", "dataset_id"], ["datasets.project_id", "datasets.id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "source_trace_id"],
+            ["traces.project_id", "traces.trace_id"],
+            ondelete="SET NULL (source_trace_id)",
         ),
         UniqueConstraint("dataset_id", "external_id", name="uq_dataset_case_external"),
         CheckConstraint(
@@ -854,6 +860,103 @@ class ExperimentBudgetReservation(Base):
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="reserved")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ProjectSnapshotPolicy(Base):
+    __tablename__ = "project_snapshot_policies"
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    max_bytes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=16384, server_default="16384"
+    )
+    retention_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=7, server_default="7"
+    )
+    redact_fields: Mapped[list[str]] = mapped_column(
+        ARRAY(String()), nullable=False, default=list, server_default="{}"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ProjectRetention(Base):
+    __tablename__ = "project_retention"
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    traces_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30, server_default="30"
+    )
+    snapshots_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=7, server_default="7"
+    )
+    run_results_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=90, server_default="90"
+    )
+    audit_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=365, server_default="365"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class TraceSnapshot(Base):
+    __tablename__ = "trace_snapshots"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "trace_id"],
+            ["traces.project_id", "traces.trace_id"],
+            ondelete="SET NULL (trace_id)",
+        ),
+        Index("ix_trace_snapshots_expiry", "expires_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    trace_id: Mapped[str | None] = mapped_column(String(32))
+    ciphertext: Mapped[bytes] = mapped_column(nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Replay(Base):
+    __tablename__ = "replays"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "original_trace_id"],
+            ["traces.project_id", "traces.trace_id"],
+            ondelete="SET NULL",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "replay_trace_id"],
+            ["traces.project_id", "traces.trace_id"],
+            ondelete="SET NULL",
+        ),
+        Index("ix_replays_project_created", "project_id", text("created_at DESC")),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    original_trace_id: Mapped[str | None] = mapped_column(String(32))
+    replay_trace_id: Mapped[str | None] = mapped_column(String(32))
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    source_id: Mapped[str | None] = mapped_column(String(64))
+    candidate: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    baseline: Mapped[dict | None] = mapped_column(JSONB)
+    outcome: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    blocked_tool_calls: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="succeeded")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

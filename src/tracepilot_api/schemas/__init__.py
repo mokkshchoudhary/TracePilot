@@ -107,6 +107,7 @@ class SpanOut(BaseModel):
 
 class TraceDetail(TraceSummary):
     spans: list[SpanOut]
+    snapshot: dict | None = None
 
 
 class SessionSummary(BaseModel):

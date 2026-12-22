@@ -10,6 +10,7 @@ from tracepilot_api.routes.identity import router as identity_router
 from tracepilot_api.routes.ingest_extensions import router as ingest_extensions_router
 from tracepilot_api.routes.pricing import router as pricing_router
 from tracepilot_api.routes.prompts_experiments import router as prompts_experiments_router
+from tracepilot_api.routes.replay_snapshots import router as replay_snapshots_router
 from tracepilot_api.routes.runs import label_router as run_labels_router
 from tracepilot_api.routes.runs import router as runs_router
 from tracepilot_api.routes.traces import router as traces_router
@@ -109,6 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(runs_router)
     app.include_router(prompts_experiments_router)
     app.include_router(run_labels_router)
+    app.include_router(replay_snapshots_router)
     return app
 
 

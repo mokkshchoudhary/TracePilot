@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from tracepilot_api.db import get_db
 from tracepilot_api.errors import ApiError
-from tracepilot_api.models import Project, Span, Trace
+from tracepilot_api.models import Project, Span, Trace, TraceSnapshot
 from tracepilot_api.schemas import (
     IngestResult,
     ProjectOut,
@@ -251,6 +251,21 @@ def get_trace(
             )
             for s in spans
         ],
+        snapshot=(
+            {"id": str(snapshot.id), "expires_at": snapshot.expires_at}
+            if (
+                snapshot := db.scalar(
+                    select(TraceSnapshot)
+                    .where(
+                        TraceSnapshot.project_id == project_id, TraceSnapshot.trace_id == trace_id
+                    )
+                    .order_by(TraceSnapshot.created_at.desc())
+                    .limit(1)
+                )
+            )
+            is not None
+            else None
+        ),
     )
 
 
