@@ -1,45 +1,60 @@
 # Progress ledger
 
-Work is delegated to Codex agents through gaffer task briefs (`.gaffer/tasks/*.md`, local only); every result below was re-verified by running the commands listed. "Verified" means a command was run on this machine and its output observed.
+Work was delegated to Codex agents through gaffer task briefs (local, untracked `.gaffer/`). Every result below was re-verified on this machine by running the listed command and reading its output. "Verified" means locally verified. Nothing here was deployed publicly, and no paid or live model provider was used.
 
-## Status by milestone (updated 2026-12-22 06:00 UTC)
+Machine: AMD Ryzen 7 5800H (8C/16T), 32 GB RAM, Windows 11, Docker Desktop 29.9, Python 3.12 (uv), Node 24. Ports 8000/3000 were occupied by unrelated software, so host verification used 8010/3010 (API/web, the Playwright defaults). The isolated Compose verification used 8020/3020.
 
-| Milestone | State | Evidence |
-| --- | --- | --- |
-| 1. Trace end to end | Done, verified | Demo exit 0 on port 8010; integration tests on real PostgreSQL |
-| 2. Trace explorer | Done, verified | 29 API tests; Playwright: filters, span deep link, tied-timestamp pagination, project isolation, no key in page/JS; `docs/screenshots/m2-*.png` |
-| 3. Accounts, analytics | Done, verified | Identity API (sessions, CSRF, origins, rate limits, roles, invitations, scoped keys, audit) + pricing/analytics API: 250 Python tests; web: setup/login/invite/settings/overview/models/costs; Playwright 2 specs green; `docs/screenshots/m3-*.png` |
-| 4. Datasets, evaluation | Done, verified | 530 synthetic cases; evaluator registry + simulated judge + agreement; datasets/snapshots API; Celery runs with recovery, idempotent results, retries, semaphores, cancellation, SSE (real worker in tests); web datasets/runs/review; Playwright spec 03 green; `docs/screenshots/m4-*.png` |
-| 5. Prompts, experiments, CI | Done, verified | Prompts (immutable versions, diff, labels, rollback), experiments (preview, frozen manifest, comparison, CSV/JSON, reruns), atomic budget reservations; real 3,000-configuration run in tests; CLI gate exit codes 0/1/2; web prompts/experiments/compare (Playwright spec 04 green); GitHub Actions workflow (actionlint clean) |
-| 6. Instrumentation, incidents, replay | SDK batching/retry/sampling/OTel allowlist done; 3 example apps done; server batch/OTLP brief ready; incidents/replay queued | `examples/README.md` |
-| 7. Release, benchmarks | In progress: Terraform validated; benchmark tooling (no numbers yet); Docker images + compose (build verified); monitoring profile (promtool-validated); operations scripts; mypy clean for SDK/eval | `infrastructure/`, `benchmarks/`, `scripts/` |
+## Status
 
-Git: pushed to https://github.com/mokkshchoudhary/TracePilot (`main`), latest `6e27eeb`.
-## Milestone 1
+All seven milestones are implemented and locally verified. The open items are listed under "Not verified / limitations" below.
 
-### Completed requirements
+## Evidence table
 
-- [x] Fresh PostgreSQL schema via Alembic migrations; readiness checks the current schema.
-- [x] Demo retrieves both trees from the API (verified manually: `support.request ok 410.2 ms`, `orders.lookup error TimeoutError`, exit 0).
-- [x] Concurrent async calls and exceptions leave no parent context; sync return values preserved (unit tests).
-- [x] Stopped API, timeout or full queue do not change application results (unit + integration tests, separate from the demo verifier).
-- [x] Duplicate requests, concurrent retries (live uvicorn, 8 threads) and changed payloads → 201/200/409 without duplicate rows.
-- [x] Invalid trees, negative durations, oversized (incl. chunked) bodies, unknown fields and invalid counts leave no partial records.
-- [x] Project isolation incl. same trace ID in two projects; revoked keys fail on read and write.
-- [x] Unique secret passed as argument and exception message absent from payloads, API responses and captured logs (`tests/integration/test_sdk_e2e.py`).
-- [x] Unit tests offline; integration tests on real PostgreSQL (`tracepilot_test`, guarded by name).
-- [x] README with architecture diagram, exact commands, limitations, labelled sample tree.
+| Milestone | Commands (run 2026-12-22) | Result | Artefacts / tests |
+| --- | --- | --- | --- |
+| 1. Trace end to end | `uv run python examples/support_demo.py` against host API and against the clean Compose stack | Both trees printed, exit 0 | `tests/integration/test_traces.py`, `test_sdk_e2e.py`, `test_database_lifecycle.py`; `artifacts/acceptance/stack-smoke.txt` |
+| 2. Trace explorer | `npm --prefix apps/web run e2e` (spec 01) | Filters, span deep link survives reload, tied-timestamp cursor paging (no duplicates or gaps), project isolation, no key in HTML/JS | `apps/web/e2e/01-identity-explorer.spec.ts`; `docs/screenshots/m2-*.png` |
+| 3. Accounts, analytics | Python suite + Playwright specs 01-02 | Setup, sessions, CSRF/origin, rate limit, roles, invitations, scoped keys, audit; Decimal pricing with interval exclusion; overview/timeseries/models/costs | `tests/integration/test_identity.py`, `test_analytics_pricing.py`; `docs/screenshots/m3-*.png` |
+| 4. Datasets, evaluation | Python suite (real Celery worker + Redis) + spec 03 | 530 synthetic cases (seed 20261222); smoke run with exact scores, redelivery without duplicate results, recovery, cancel/retry, SSE; human review + agreement | `tests/integration/test_runs.py`, `test_datasets.py`, `tests/unit/eval/*`; `datasets/synthetic/MANIFEST.json`; `docs/screenshots/m4-*.png` |
+| 5. Prompts, experiments, CI | Python suite incl. `test_slow_three_thousand_real_worker_items` (2 prompts x 3 mock models x 500 cases = 3,000 run items through the worker); `tracepilot evaluate` gates; spec 04 | Rollback restores the prior version; a frozen rerun reproduces scores; budget reservations never overspend; CLI exits 1 for the weaker `support-v3` (regressed ids listed), 0 for `support-v2`, 2 for a missing dataset | `tests/integration/test_prompts_experiments.py`, `tests/unit/cli/*`; `.github/workflows/ci.yml` (actionlint clean); `artifacts/acceptance/developer-story.md` |
+| 6. Instrumentation, incidents, replay | Python suite + specs 05-06 | Batch + OTLP/HTTP protobuf with a real OTel producer (allowlist, out-of-order staging, incomplete flagging); one incident and one notification for overlapping breaches, recovery resolves, a later breach reopens; signed webhook to a local receiver; replay with a tool spy records 0 external calls; snapshots off by default, redacted + AES-GCM, expiry; retention job; adapters tested against local HTTP fixtures only | `tests/integration/test_ingest_extensions.py`, `test_alerts.py`, `test_replay_snapshots_retention.py`; `examples/*.py`; `docs/screenshots/m6-*.png` |
+| 7. Release, benchmarks | `docker compose -p tracepilot-verify --env-file artifacts/acceptance/verify.env up --build -d --wait` on clean volumes; smoke, restart, backup/restore, worker outage; benchmark suite; wheels | See "Final acceptance run" | `artifacts/acceptance/*` (local, gitignored), `benchmarks/REPORT.md`, `benchmarks/results/*` |
 
-### Commands run + actual results
+## Final acceptance run
 
-- `uv run pytest tests -q` → 31 passed (M1 close); later 140 passed after M2 API, eval library and SDK work.
-- `uv run ruff check .` → All checks passed. `uv run ruff format --check .` → clean after excluding the user-provided `AGENTS.md` (ruff now formats Markdown; that file must not be edited).
-- `uv run python examples/support_demo.py` (port 8010) → both trees printed, exit 0.
+| Checklist item (AGENTS.md) | Evidence |
+| --- | --- |
+| Clean setup, migration, SDK wheel install, CLI help, API readiness, worker readiness, browser startup, no paid credentials | The clean isolated Compose project came up in 67 s: `migrate` exited 0 once, then api, worker, scheduler, web, db and redis were all healthy. `/health/live` and `/health/ready` returned 200, web `/login` returned 200, `/metrics` exposed 13 `tracepilot_*` families, and `worker_health` reported ready. `scripts/build_wheels.py --verify` passed: the SDK wheel (19 KB) installed into a clean venv without fastapi/sqlalchemy/celery/psycopg, and `tracepilot --help`, `--version` and `evaluate --help` all worked. |
+| Lint, format, type checking, unit, PostgreSQL + Redis integration, frontend lint, TypeScript, UI tests, production build; coverage | `ruff check .` and `ruff format --check .` are clean. `mypy src/tracepilot src/tracepilot_eval src/tracepilot_api`: Success on 60 files, with no `type: ignore` in the API. **`pytest tests`: 433 passed, 0 failed, 0 skipped (15m35s). Coverage 86% total.** Selected critical modules: ingest 93%, traces routes 97%, security 89%, evaluators 94%, prompts/experiments 92%, alerts 94%, SDK core 84%. `jobs.py` shows 50% because it runs inside the Celery worker subprocess, which in-process coverage does not measure; the worker tests exercise it. Web: prettier, eslint, `tsc`, check:api, vitest 46/46 and `next build` all pass. |
+| Playwright: setup, project creation, trace inspection, evaluation, experiment comparison, prompt rollback, incident acknowledgement, safe replay, isolation, narrow layouts | **7/7 passed** (specs 01-06 plus the walkthrough spec). Mobile 390x844 screenshots are in `docs/screenshots/`. The recorded walkthrough video is `artifacts/walkthrough/.../video.webm` (local, not committed). |
+| Complete developer story | `scripts/developer_story.py` against the clean stack: failed order lookup (TimeoutError) -> trace inspected -> case-creation step (owner-only UI step, covered by specs 03/06) -> weaker `support-v3` gate **exit 1** with regressed case ids -> `support-v2` gate **exit 0**. |
+| Example apps populate real UI views; no hard-coded charts; viewer cannot mutate; secrets absent | All three examples ran in both scenarios against the stack, each with the expected exit 0. Viewer mutations return 403 (specs 01, 03-06; `test_identity.py`). A secret scan of reports, benchmark results, docs and `.next/static` found 0 hits for any issued key, database password or `tp_` key pattern. |
+| Restart persists data; backup/restore on a disposable database; worker outage; benchmarks | Restart: `down` (volumes kept) then `up` gave 8 traces before and 8 after, with identical ids. Backup/restore: `pg_dump -Fc` restored into disposable `tracepilot_restore_check` with matching counts (158 traces, 592 spans, 3 projects, revision 0014), which was then dropped. Worker outage: with the worker stopped, the experiment stayed `queued`; after restart it completed and the CLI returned its gate result. Benchmarks: see below. |
+| README: quickstart, URLs, walkthrough, troubleshooting, evidence | `README.md`, `docs/walkthrough.md`, `docs/operations.md`, this ledger. |
 
-### Blockers
+### Benchmarks (measured; details in `benchmarks/REPORT.md`)
 
-- None. Ports 8000/3000 are occupied by unrelated software on this machine, so local verification uses 8010 (API) and 3010 (web); defaults stay 8000/3000.
+- Scale: **1,003,216 span events committed from 100 concurrent clients**, 1,532 persisted spans/s, 0 errors, 0 stored duplicates (1,438 idempotent re-sends answered 200). p95 was 1,100 ms because the server was saturated.
+- Measured optimisation, same workload: 4 API workers instead of 1 raised throughput from **702 to 1,591 spans/s (2.27x)** and cut p95 from 950 to 510 ms.
+- SDK added time: p95 **0.16 ms**. Dashboard queries: worst warm p95 **75.6 ms** on 1.49 M spans.
+- Against the goals: 1,000 spans/s met (with 4 workers); SDK p95 < 5 ms met; query p95 < 500 ms met; zero duplicates met. **Ingestion p95 < 100 ms is met only at light load (70 ms at 2 clients), not under saturation.**
+
+### Bugs found and fixed during final acceptance
+
+- `judge_rubrics: null` sent by the CLI was rejected by the API. A regression test now sends the CLI's own request body.
+- The mock model's failures depended on the prompt hash, so equally good prompts showed phantom regressions.
+- The developer story looked up the wrong field name.
+- Benchmark runner problems: Locust pipe deadlock, unenforced span cap, epoch timestamps deleted by retention, and mislabelled duplicates.
+
+## Not verified / limitations
+
+- **GitHub Actions**: the workflow passes actionlint locally, but its runs on GitHub could not be checked from here (private repository; no `gh` login). Recovery: open the repository's Actions tab, or run `gh run list --repo mokkshchoudhary/TracePilot` after `gh auth login`.
+- Live providers (OpenAI-compatible, Ollama) were exercised only against local HTTP fixtures, never against live services.
+- The Terraform example is validated (`fmt`, `init -backend=false`, `validate`) but has never been applied; no live deployment exists.
+- Prometheus counters are per process when the API runs with several workers (no multiprocess mode).
+- Celery workers on Windows hosts use `--pool=solo`; containers use prefork.
+- More known limitations are listed in `docs/limitations.md`.
 
 ## Next unfinished action
 
-Merge M4 runs/Celery API, then M4 web + M5 API in parallel; then M6 server (batch/OTLP, alerts/incidents, replay/snapshots/retention) and M7 operations, benchmarks, docs.
+None required by AGENTS.md. Optional: check the GitHub Actions run on the pushed commits, then stop or remove the verification stack (`docker compose -p tracepilot-verify --env-file artifacts/acceptance/verify.env stop`; its volumes hold about 1.5 M synthetic benchmark spans).
