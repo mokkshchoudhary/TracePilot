@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable react-hooks/set-state-in-effect -- effects below start async fetches and update only after network completion. */
 
+import { utc } from "@/lib/format";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -502,7 +503,7 @@ export function PromptDetail() {
                     <tr key={v.version}>
                       <td>v{v.version}</td>
                       <td>{v.author_user_id ? v.author_user_id.slice(0, 8) : "API key"}</td>
-                      <td>{new Date(v.created_at).toLocaleString()}</td>
+                      <td>{utc(v.created_at)}</td>
                       <td>{v.change_note || "—"}</td>
                       <td>{v.variables.join(", ") || "none"}</td>
                     </tr>
@@ -631,7 +632,7 @@ export function PromptDetail() {
                         <td>
                           {h.from_version ? `v${h.from_version}` : "Unassigned"} → v{h.to_version}
                         </td>
-                        <td>{new Date(h.created_at).toLocaleString()}</td>
+                        <td>{utc(h.created_at)}</td>
                         <td>{h.actor}</td>
                       </tr>
                     ))}

@@ -13,6 +13,40 @@ from tracepilot_api.security import issue_key
 from tracepilot_api.services.ingest import ingest
 
 
+def _seed_demo_experiment(project_id, factory):
+    """Run a real offline experiment: good prompt v1 against the deliberately weaker v3."""
+    from tracepilot_api import jobs
+    from tracepilot_api.models import Experiment
+    from tracepilot_api.routes.prompts_experiments import ExperimentCreate, persist_experiment
+    from tracepilot_api.security import Principal
+
+    name = "Synthetic prompt comparison"
+    with factory() as db:
+        if db.scalar(
+            select(Experiment.id).where(
+                Experiment.project_id == project_id, Experiment.name == name
+            )
+        ):
+            return
+        body = ExperimentCreate(
+            name=name,
+            dataset="support-smoke-v1",
+            models=["mock-support-v2"],
+            prompts=["support-v1", "support-v3"],
+            baseline={"prompt": "support-v1", "model": "mock-support-v2"},
+        )
+        principal = Principal(kind="seed", project_id=project_id)
+        _, item_ids = persist_experiment(body, principal, db)
+    # Execute inline instead of through Celery, so the demo is complete when the seed exits.
+    # Reversed: the overview reports the latest finished run, which should be the good prompt.
+    previous, jobs._factory = jobs._factory, factory
+    try:
+        for item_id in reversed(item_ids):
+            jobs.execute_item(str(item_id))
+    finally:
+        jobs._factory = previous
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--dev-keys-file")
@@ -71,7 +105,10 @@ def main(argv=None):
             if db.get(Trace, (demo_id, trace_id)):
                 continue
             failed = n % 11 == 0
-            start = anchor if n < 30 else anchor - timedelta(minutes=n * 3)
+            # The first 30 share one timestamp (pagination ties); the rest cover about two weeks.
+            start = anchor if n < 30 else anchor - timedelta(minutes=n * 135)
+            reply_end = 300 + n * 53 % 320
+            root_end = 420 if failed else reply_end + 10
             session = f"synthetic-session-{n // 5:02d}" if n % 7 else None
             spans: list[SpanIn] = [
                 SpanIn(
@@ -80,7 +117,7 @@ def main(argv=None):
                     name="support.request",
                     kind="internal",
                     started_at=start,
-                    ended_at=start + timedelta(milliseconds=450),
+                    ended_at=start + timedelta(milliseconds=root_end),
                     status="error" if failed else "ok",
                 )
             ]
@@ -93,16 +130,30 @@ def main(argv=None):
                     name="orders.lookup",
                     kind="tool",
                     started_at=start + timedelta(milliseconds=10),
-                    ended_at=start + timedelta(milliseconds=60),
+                    ended_at=start + timedelta(milliseconds=410 if failed else 60),
                     status="error" if failed else "ok",
                     error_type="TimeoutError" if failed else None,
                 )
             )
             if not failed:
+                kb_id = hashlib.sha256(f"span:kb:{n}".encode()).hexdigest()[:16]
+                if n % 5 == 0:
+                    # Third level of nesting, and a zero-duration span.
+                    spans.append(
+                        SpanIn(
+                            span_id=hashlib.sha256(f"span:cache:{n}".encode()).hexdigest()[:16],
+                            parent_span_id=kb_id,
+                            name="kb.cache_check",
+                            kind="internal",
+                            started_at=start + timedelta(milliseconds=30),
+                            ended_at=start + timedelta(milliseconds=30),
+                            status="ok",
+                        )
+                    )
                 spans.extend(
                     [
                         SpanIn(
-                            span_id=hashlib.sha256(f"span:kb:{n}".encode()).hexdigest()[:16],
+                            span_id=kb_id,
                             parent_span_id=root_id,
                             name="kb.search",
                             kind="retrieval",
@@ -116,7 +167,7 @@ def main(argv=None):
                             name="reply.generate",
                             kind="llm",
                             started_at=start + timedelta(milliseconds=80),
-                            ended_at=start + timedelta(milliseconds=440),
+                            ended_at=start + timedelta(milliseconds=reply_end),
                             status="error" if n % 13 == 0 else "ok",
                             model="mock-support-v2" if n % 2 else "mock-support-v1",
                             input_tokens=120,
@@ -149,107 +200,12 @@ def main(argv=None):
     if args.demo:
         from decimal import Decimal
 
-        from tracepilot_api.models import (
-            AlertRule,
-            Dataset,
-            DatasetSnapshot,
-            EvaluationRun,
-            Experiment,
-            Incident,
-            RunItem,
-            RunResult,
-        )
+        from tracepilot_api.models import AlertRule, Incident
+
+        _seed_demo_experiment(demo_id, factory)
 
         now = datetime.now(UTC)
         with factory.begin() as db:
-            dataset = db.scalar(
-                select(Dataset).where(
-                    Dataset.project_id == demo_id, Dataset.name == "support-smoke-v1"
-                )
-            )
-            if dataset is None:
-                raise RuntimeError("Synthetic support smoke dataset was not created.")
-            snapshot = db.scalar(
-                select(DatasetSnapshot)
-                .where(DatasetSnapshot.dataset_id == dataset.id)
-                .order_by(DatasetSnapshot.version.desc())
-            )
-            if snapshot is None:
-                raise RuntimeError("Synthetic support smoke snapshot was not created.")
-            config_digest = hashlib.sha256(b"tracepilot-demo-evaluation-v1").hexdigest()
-            run = db.scalar(
-                select(EvaluationRun).where(
-                    EvaluationRun.project_id == demo_id,
-                    EvaluationRun.config_digest == config_digest,
-                )
-            )
-            if run is None:
-                run = EvaluationRun(
-                    project_id=demo_id,
-                    snapshot_id=snapshot.id,
-                    name="Synthetic support smoke evaluation",
-                    config={"evaluators": ["task_completion"], "synthetic": True},
-                    config_digest=config_digest,
-                    status="succeeded",
-                    total_cases=1,
-                    succeeded=1,
-                    created_at=now - timedelta(hours=1),
-                    started_at=now - timedelta(hours=1),
-                    finished_at=now - timedelta(minutes=59),
-                )
-                db.add(run)
-                db.flush()
-                item = RunItem(
-                    project_id=demo_id,
-                    run_id=run.id,
-                    position=0,
-                    external_id="synthetic-support-001",
-                    content={"task": "support", "input": "Synthetic order status request"},
-                    status="succeeded",
-                    attempts=1,
-                    output={"answer": "Synthetic order status confirmed"},
-                    latency_ms=451,
-                    input_tokens=120,
-                    output_tokens=28,
-                    started_at=run.started_at,
-                    finished_at=run.finished_at,
-                )
-                db.add(item)
-                db.flush()
-                db.add(
-                    RunResult(
-                        project_id=demo_id,
-                        run_item_id=item.id,
-                        kind="evaluator",
-                        name="task_completion",
-                        version="1",
-                        result_key=hashlib.sha256(b"tracepilot-demo-result-v1").hexdigest(),
-                        score=Decimal("1.000000"),
-                        passed=True,
-                        explanation="Synthetic fixture completed the expected task.",
-                    )
-                )
-            if not db.scalar(
-                select(Experiment.id).where(
-                    Experiment.project_id == demo_id,
-                    Experiment.name == "Synthetic prompt comparison",
-                )
-            ):
-                db.add(
-                    Experiment(
-                        project_id=demo_id,
-                        name="Synthetic prompt comparison",
-                        status="succeeded",
-                        manifest={
-                            "synthetic": True,
-                            "baseline": "support@1",
-                            "candidate": "support@2",
-                        },
-                        request={"dataset": "support-smoke-v1", "models": ["mock-support-v1"]},
-                        created_at=now - timedelta(hours=2),
-                        finished_at=now - timedelta(hours=1, minutes=45),
-                    )
-                )
             rule = db.scalar(
                 select(AlertRule).where(
                     AlertRule.project_id == demo_id,

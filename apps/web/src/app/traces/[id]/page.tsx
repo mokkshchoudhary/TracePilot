@@ -61,12 +61,14 @@ export default async function TraceDetailPage({
               </div>
             </div>
             <Status value={result.data.status} />
-            <Link
-              className="button secondary"
-              href={`/traces/${encodeURIComponent(id)}/create-case`}
-            >
-              Create test case
-            </Link>
+            {role !== "viewer" && (
+              <Link
+                className="button secondary"
+                href={`/traces/${encodeURIComponent(id)}/create-case`}
+              >
+                Create test case
+              </Link>
+            )}
           </div>
           <IncompleteTraceBanner
             incomplete={result.data.incomplete}

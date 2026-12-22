@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from tracepilot_api.models import ApiKey, Project, Span, Trace
 
 
-def test_seed_idempotency_demo_data_and_dev_key_rotation(client, monkeypatch):
+def test_seed_idempotency_demo_data_and_dev_key_rotation(client, monkeypatch, tmp_path):
     _, _, _, factory = client
     import tracepilot_api.seed as seed
 
@@ -48,9 +48,7 @@ def test_seed_idempotency_demo_data_and_dev_key_rotation(client, monkeypatch):
             db.scalar(select(func.count()).select_from(Trace)),
             db.scalar(select(func.count()).select_from(Span)),
         )
-    from pathlib import Path
-
-    path = Path(".tmp") / "seed-test-keys.json"
+    path = tmp_path / "keys.json"
     out = StringIO()
     with redirect_stdout(out):
         seed.main(["--dev-keys-file", str(path)])

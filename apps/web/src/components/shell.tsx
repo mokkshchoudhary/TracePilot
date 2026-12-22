@@ -132,13 +132,13 @@ export async function Shell({
             className={page.startsWith("prompts") ? "nav-link active" : "nav-link"}
             href="/prompts"
           >
-            Prompts
+            ✎ Prompts
           </Link>
           <Link
             className={page.startsWith("experiments") ? "nav-link active" : "nav-link"}
             href="/experiments"
           >
-            Experiments
+            ⚖ Experiments
           </Link>
           {!demoMode && (
             <Link className={page === "Settings" ? "nav-link active" : "nav-link"} href="/settings">

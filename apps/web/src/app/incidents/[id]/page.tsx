@@ -1,3 +1,4 @@
+import { utc } from "@/lib/format";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Shell } from "@/components/shell";
@@ -36,8 +37,8 @@ export default async function IncidentDetailPage({ params }: { params: Promise<{
                   <div className="eyebrow">INCIDENT · {incident.id.slice(0, 8)}</div>
                   <h1>{incident.rule_name}</h1>
                   <p>
-                    Opened {new Date(incident.opened_at).toLocaleString()} · {incident.breach_count}{" "}
-                    breach{incident.breach_count === 1 ? "" : "es"}
+                    Opened {utc(incident.opened_at)} · {incident.breach_count} breach
+                    {incident.breach_count === 1 ? "" : "es"}
                   </p>
                 </div>
                 <span className={`status-pill incident-${incident.status}`}>{incident.status}</span>
@@ -61,17 +62,13 @@ export default async function IncidentDetailPage({ params }: { params: Promise<{
                 </article>
                 <article>
                   <span>ACKNOWLEDGED</span>
-                  <b>
-                    {incident.acknowledged_at
-                      ? new Date(incident.acknowledged_at).toLocaleString()
-                      : "—"}
-                  </b>
+                  <b>{incident.acknowledged_at ? utc(incident.acknowledged_at) : "—"}</b>
                 </article>
                 <article>
                   <span>RESOLVED</span>
                   <b>
                     {incident.resolved_at
-                      ? `${new Date(incident.resolved_at).toLocaleString()} (${incident.resolved_reason})`
+                      ? `${utc(incident.resolved_at)} (${incident.resolved_reason})`
                       : "—"}
                   </b>
                 </article>
@@ -96,13 +93,12 @@ export default async function IncidentDetailPage({ params }: { params: Promise<{
                       <tbody>
                         {incident.evaluations.map((e) => (
                           <tr key={e.id}>
-                            <td>{new Date(e.evaluated_at).toLocaleString()}</td>
+                            <td>{utc(e.evaluated_at)}</td>
                             <td>{e.outcome.replaceAll("_", " ")}</td>
                             <td>{e.value ?? "—"}</td>
                             <td>{e.samples}</td>
                             <td>
-                              {new Date(e.window_start).toLocaleString()} –{" "}
-                              {new Date(e.window_end).toLocaleString()}
+                              {utc(e.window_start)} – {utc(e.window_end)}
                             </td>
                           </tr>
                         ))}

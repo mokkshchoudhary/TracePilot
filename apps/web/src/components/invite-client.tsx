@@ -1,4 +1,5 @@
 "use client";
+import { utc } from "@/lib/format";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { csrfHeader } from "@/lib/csrf";
@@ -57,7 +58,7 @@ export function InviteClient({ token }: { token: string }) {
         {info && (
           <p>
             Invitation to <b>{info.organization_name}</b> as <b>{info.role}</b>. Expires{" "}
-            {new Date(info.expires_at).toLocaleString()}.
+            {utc(info.expires_at)}.
           </p>
         )}
         {!signedIn && info?.state === "pending" && (

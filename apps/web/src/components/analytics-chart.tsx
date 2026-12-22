@@ -33,6 +33,7 @@ export function TimeChart({ title, data }: { title: string; data: TimeSeriesData
     };
   }, [data, router]);
   const rows = chartTableRows(data);
+  const partialBuckets = data[0]?.items.filter((item) => item.partial).length ?? 0;
   return (
     <section className="chart-card">
       <h2>{title}</h2>
@@ -40,6 +41,7 @@ export function TimeChart({ title, data }: { title: string; data: TimeSeriesData
         {rows.length
           ? `${rows.length} ${data[0]?.bucket} buckets. Select a point to inspect matching traces.`
           : "No buckets in this time range."}
+        {partialBuckets > 0 && ` ${partialBuckets} partial: some spans have no price.`}
       </p>
       <div
         ref={host}

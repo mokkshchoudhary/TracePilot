@@ -58,8 +58,7 @@ def command_plan(task: str, root: Path = ROOT, *, skip_e2e: bool = False) -> lis
         commands = [
             [*py, "ruff", "check", "."],
             [*py, "ruff", "format", "--check", "."],
-            [*py, "mypy", "src/tracepilot", "src/tracepilot_eval"],
-            [*py, "mypy", "src/tracepilot_api"],
+            [*py, "mypy", "src/tracepilot", "src/tracepilot_eval", "src/tracepilot_api"],
             [*py, "pytest", "tests/unit", "-q"],
             [*py, "pytest", "tests/integration", "-q"],
         ]
@@ -76,8 +75,10 @@ def command_plan(task: str, root: Path = ROOT, *, skip_e2e: bool = False) -> lis
 def run(
     argv: list[str], cwd: Path = ROOT, *, capture: bool = False
 ) -> subprocess.CompletedProcess[str]:
+    # Windows only starts npm.cmd and friends when given the resolved path.
+    executable = shutil.which(argv[0]) or argv[0]
     return subprocess.run(  # noqa: S603
-        argv, cwd=cwd, text=True, capture_output=capture, check=False
+        [executable, *argv[1:]], cwd=cwd, text=True, capture_output=capture, check=False
     )
 
 
@@ -226,8 +227,13 @@ def main(argv: list[str] | None = None) -> int:
                     "and demo prompts (idempotent)."
                 )
             if args.task == "start":
-                print(f"Web: http://127.0.0.1:{args.web_port}/")
-                print(f"API docs: http://127.0.0.1:{args.api_port}/docs")
+                for label, service, port, path in (
+                    ("Web", "web", "3000", "/"),
+                    ("API docs", "api", "8000", "/docs"),
+                ):
+                    # Compose knows the published address, wherever the port was configured.
+                    published = run(["docker", "compose", "port", service, port], capture=True)
+                    print(f"{label}: http://{published.stdout.strip()}{path}")
         return 0
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

@@ -2,6 +2,14 @@
 
 TracePilot is a local, self-hostable developer workspace for tracing and evaluating AI applications: inspect a slow or failed request, turn it into a sanitised test case, compare prompt versions, and run a CI quality gate. The included examples and seeded workspace use synthetic data. The default demo works offline and needs no LLM account, cloud credentials, or GPU.
 
+![Overview dashboard with request, latency, cost and quality metrics](docs/screenshots/readme-overview.png)
+
+| Find the span that failed | See which cases a prompt change broke |
+| --- | --- |
+| ![Trace waterfall with a failed order lookup selected](docs/screenshots/readme-trace.png) | ![Side-by-side comparison of two prompt versions](docs/screenshots/readme-comparison.png) |
+
+Screenshots show the [read-only demo](docs/demo.md), which contains synthetic data only.
+
 ## Architecture
 
 ```text
@@ -94,7 +102,7 @@ The unit suite runs offline. Integration tests use the separate disposable `trac
 ```powershell
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy src/tracepilot src/tracepilot_eval
+uv run mypy src/tracepilot src/tracepilot_eval src/tracepilot_api
 uv run pytest tests/unit -q
 uv run pytest tests/integration -q
 npm --prefix apps/web run format:check
@@ -123,4 +131,4 @@ The [progress ledger](docs/progress.md) records repository verification evidence
 
 ## License
 
-The project metadata declares MIT in `pyproject.toml`; this checkout does not currently include a root `LICENSE` file.
+[MIT](LICENSE)

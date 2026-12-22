@@ -1,4 +1,5 @@
 "use client";
+import { utc } from "@/lib/format";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import * as echarts from "echarts";
@@ -280,7 +281,7 @@ export function AlertRules({
                     <td>{r.enabled ? "Enabled" : "Disabled"}</td>
                     <td>
                       {r.muted_until && new Date(r.muted_until) > new Date()
-                        ? new Date(r.muted_until).toLocaleString()
+                        ? utc(r.muted_until)
                         : "—"}
                     </td>
                     {canManage && (
@@ -343,7 +344,7 @@ export function EvaluationHistory({
               <tbody>
                 {items.map((x) => (
                   <tr key={x.id}>
-                    <td>{new Date(x.evaluated_at).toLocaleString()}</td>
+                    <td>{utc(x.evaluated_at)}</td>
                     <td>{x.value ?? "—"}</td>
                     <td>{threshold}</td>
                     <td>{x.samples}</td>
@@ -370,7 +371,7 @@ function EvaluationLine({ items, threshold }: { items: AlertEvaluation[]; thresh
       legend: { data: ["Evaluated value", "Threshold"] },
       xAxis: {
         type: "category",
-        data: items.map((x) => new Date(x.evaluated_at).toLocaleString()),
+        data: items.map((x) => utc(x.evaluated_at)),
         axisLabel: { hideOverlap: true },
       },
       yAxis: { type: "value", scale: true },

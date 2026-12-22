@@ -1,6 +1,5 @@
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -63,10 +62,10 @@ def test_migration_0002_round_trip_and_backfills_span_count(database_url):
             conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
 
 
-def test_openapi_export_has_milestone2_operations(monkeypatch):
+def test_openapi_export_has_milestone2_operations(monkeypatch, tmp_path):
     import tracepilot_api.openapi as exporter
 
-    output = Path(".tmp") / "tracepilot-openapi-test.json"
+    output = tmp_path / "openapi.json"
     monkeypatch.setattr("sys.stdout", None)
     assert exporter.main(["--output", str(output)]) == 0
     document = json.loads(output.read_text(encoding="utf-8"))

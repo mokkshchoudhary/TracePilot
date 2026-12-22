@@ -101,6 +101,24 @@ def test_demo_mode_access_and_every_mutation_is_blocked(client, database_url, mo
                 c.get(path, headers={"X-TracePilot-Project": str(demo_project_id)}).status_code
                 == 200
             ), path
+        demo_headers = {"X-TracePilot-Project": str(demo_project_id)}
+        experiment = c.get("/v1/experiments", headers=demo_headers).json()["items"][0]
+        assert experiment["status"] == "succeeded"
+        assert [arm["arm"] for arm in experiment["arms"]] == [
+            "support-v1|mock-support-v2",
+            "support-v3|mock-support-v2",
+        ]
+        comparison = c.get(
+            f"/v1/experiments/{experiment['id']}/comparison",
+            params={
+                "baseline": "support-v1|mock-support-v2",
+                "candidate": "support-v3|mock-support-v2",
+            },
+            headers=demo_headers,
+        ).json()
+        assert comparison["pair"]["matched_cases"] == 24
+        assert comparison["pair"]["regressed_case_ids"]
+        assert comparison["missing_evidence"] == []
         assert c.get("/v1/projects").status_code == 200
         assert (
             c.get(

@@ -1,7 +1,8 @@
 param([int]$ApiPort = 8000, [int]$WebPort = 3000)
 $ErrorActionPreference = 'Stop'
-function Invoke-Checked([string]$Exe, [string[]]$Args, [string]$Failure) {
-    & $Exe @Args
+Set-Location (Split-Path $PSScriptRoot -Parent)
+function Invoke-Checked([string]$Exe, [string[]]$Arguments, [string]$Failure) {
+    & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Failure (exit $LASTEXITCODE)" }
 }
 foreach ($entry in @(@("API liveness", "http://127.0.0.1:$ApiPort/health/live"), @("API readiness", "http://127.0.0.1:$ApiPort/health/ready"), @("Web login", "http://127.0.0.1:$WebPort/login"))) {

@@ -92,7 +92,7 @@ export type CostGroup = {
 export type TimeSeriesData = {
   metric: string;
   bucket: "hour" | "day";
-  items: { at: string; value: number | string | null }[];
+  items: { at: string; value: number | string | null; partial?: boolean }[];
 };
 
 const apiBase = () => process.env.TRACEPILOT_API_URL ?? "http://127.0.0.1:8000";

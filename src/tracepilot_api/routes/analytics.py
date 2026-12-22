@@ -438,6 +438,7 @@ def timeseries(
                     _COST_CTE
                     + f"""SELECT date_trunc('{bucket}', root_started_at) AS at,
                     sum(amount) amount, min(currency) currency, count(DISTINCT currency) currencies,
+                    count(*) FILTER (WHERE is_priced) priced,
                     count(*) FILTER (WHERE NOT is_priced) unpriced
                     FROM priced GROUP BY at"""
                 ),
@@ -466,10 +467,12 @@ def timeseries(
                 format(detail[at]["amount"] or Decimal(0), "f")
                 if metric == "cost"
                 and at in detail
-                and detail[at]["unpriced"] == 0
+                and detail[at]["priced"] > 0
                 and detail[at]["currencies"] == 1
                 else None
             ),
         }[metric]
-        result.append({"at": at, "value": value})
+        # Same rule as the overview total: unpriced spans make a cost partial, they do not hide it.
+        partial = metric == "cost" and at in detail and detail[at]["unpriced"] > 0
+        result.append({"at": at, "value": value, "partial": partial})
     return {"metric": metric, "bucket": bucket, "items": result}

@@ -1,5 +1,6 @@
 "use client";
 
+import { utc } from "@/lib/format";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -94,7 +95,7 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (contentType.includes("json") ? response.json() : response.text()) as Promise<T>;
 }
 const body = (value: unknown) => JSON.stringify(value);
-const shortDate = (value: string) => new Date(value).toLocaleString();
+const shortDate = (value: string) => utc(value);
 const evaluatorConfig = (name: string): Json => {
   if (name === "json_schema") return { schema: { type: "object" } };
   if (name === "keyword") return { keywords: ["synthetic"], mode: "any", case_insensitive: true };

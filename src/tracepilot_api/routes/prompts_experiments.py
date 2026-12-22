@@ -726,6 +726,16 @@ def create_experiment(
     principal: Principal = Depends(require("experiments:run")),
     db: Session = Depends(get_db),
 ):
+    result, item_ids = persist_experiment(body, principal, db)
+    for item_id in item_ids:
+        dispatch_item(item_id)
+    return result
+
+
+def persist_experiment(
+    body: ExperimentCreate, principal: Principal, db: Session
+) -> tuple[dict, list[uuid.UUID]]:
+    """Freeze and commit an experiment; the caller decides how its items are executed."""
     snapshot, combos, evals, cases, prices = _experiment_plan(body, principal.project_id, db)
     estimate = _estimate(body, combos, cases, prices)
     manifest = {
@@ -829,9 +839,7 @@ def create_experiment(
     db.add_all(arms)
     experiment.manifest = {**manifest, "prompts": prompt_manifest}
     db.commit()
-    for item in all_items:
-        dispatch_item(item.id)
-    return {
+    result = {
         "id": str(experiment.id),
         "status": "queued",
         "work": {
@@ -842,6 +850,7 @@ def create_experiment(
         },
         "estimate": estimate,
     }
+    return result, [item.id for item in all_items]
 
 
 def _exp(db, project_id, eid):
@@ -854,11 +863,12 @@ def _exp(db, project_id, eid):
 
 
 def _arms(db, exp):
-    return db.scalars(
-        select(ExperimentArm)
-        .where(ExperimentArm.experiment_id == exp.id)
-        .order_by(ExperimentArm.id)
-    ).all()
+    """Chosen baseline first, then the order the experiment was requested in."""
+    rows = db.scalars(select(ExperimentArm).where(ExperimentArm.experiment_id == exp.id)).all()
+    requested = [f"{p['ref']}|{p['model']}" for p in exp.manifest.get("prompts", [])]
+    chosen = (exp.request or {}).get("baseline") or {}
+    baseline = f"{chosen.get('prompt')}|{chosen.get('model')}"
+    return sorted(rows, key=lambda a: (a.arm != baseline, requested.index(a.arm), a.arm))
 
 
 def _experiment_out(db, exp, include_manifest=True):

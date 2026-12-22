@@ -1,4 +1,5 @@
 "use client";
+import { utc } from "@/lib/format";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { csrfHeader } from "@/lib/csrf";
@@ -315,7 +316,7 @@ export function SettingsPanel() {
               <div className="settings-row" key={invite.id}>
                 <b>{invite.role}</b>
                 <span>
-                  {invite.state} · expires {new Date(invite.expires_at).toLocaleString()}
+                  {invite.state} · expires {utc(invite.expires_at)}
                 </span>
                 <RoleControl role={role} permission="owner">
                   <button
@@ -443,7 +444,7 @@ export function SettingsPanel() {
                 <div className="settings-row" key={event.id}>
                   <b>{event.action}</b>
                   <span>{event.target_type}</span>
-                  <time>{new Date(event.created_at).toLocaleString()}</time>
+                  <time>{utc(event.created_at)}</time>
                 </div>
               ))}
               {auditCursor && (
@@ -548,8 +549,8 @@ export function SettingsPanel() {
                   )}
                 </span>
                 <time>
-                  {new Date(price.effective_from).toLocaleString()} –{" "}
-                  {price.effective_to ? new Date(price.effective_to).toLocaleString() : "open"}
+                  {utc(price.effective_from)} –{" "}
+                  {price.effective_to ? utc(price.effective_to) : "open"}
                 </time>
                 <RoleControl role={role} permission="owner">
                   {!price.is_fictional && !price.effective_to && (

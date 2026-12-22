@@ -1576,6 +1576,8 @@ select:focus-visible {
 }
 .notification-trigger {
   position: relative;
+  display: grid;
+  place-items: center;
   border: 1px solid #dce6e2;
   background: #fff;
   color: #274942;

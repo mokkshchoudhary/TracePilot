@@ -4,16 +4,16 @@
 
 ## Jobs
 
-- **python** starts disposable PostgreSQL 17 and Redis 7.4 services, syncs the locked uv environment, runs Ruff, mypy, Alembic, the complete Python test suite with coverage, and checks that the committed web OpenAPI document matches the generated schema. API mypy is visible but temporarily non-blocking because the current codebase reports existing type errors; SDK and evaluator mypy remain blocking.
+- **python** starts disposable PostgreSQL 17 and Redis 7.4 services, syncs the locked uv environment, runs Ruff, mypy, Alembic, the complete Python test suite with coverage, and checks that the committed web OpenAPI document matches the generated schema.
 - **web** installs the npm lockfile with Node 24, then runs formatting, ESLint, TypeScript, Vitest, API type generation consistency, and the production build.
-- **gate** starts the real API and Celery worker against local PostgreSQL and Redis, seeds synthetic data, and issues an ephemeral key scoped to `evaluations:run,prompts:read,traces:read`. The configured provider is `mock`, so evaluation uses deterministic local fixtures and makes no paid or external model calls. The `support-v2` candidate must pass; a second run with `support-v3` must return quality regression exit code 1. No credentials are read from GitHub settings.
+- **gate** starts the real API and Celery worker against local PostgreSQL and Redis, seeds synthetic data, and issues an ephemeral key scoped to `evaluations:run,prompts:read,traces:read`. The configured provider is `mock`, so evaluation uses deterministic local fixtures and makes no paid or external model calls. The `support-v2` candidate must pass; a second run with `support-v3` must return quality regression exit code 1, and a third run against a missing dataset must return exit code 2. No credentials are read from GitHub settings.
 - **e2e** installs Chromium and runs Playwright against its own disposable `tracepilot_e2e` database and Redis database 13. The suite uses synthetic data. Its browser traces are uploaded only when the job fails.
 
 The workflow key is created by `scripts/ci/issue-ci-key.py`, masked before being written to the runner environment, and exists only in that job. Evaluation output is summary-only and the CLI writes sanitised `report.json` and `junit.xml` files.
 
 ## Exit codes and artifacts
 
-The positive CLI gate expects exit code **0**. The weaker candidate check expects **1**, which means a configured quality threshold failed. CLI exit code **2** means invalid configuration, missing evidence, unavailable infrastructure, authentication failure, or another inability to make a valid decision; it fails either check. Other job command failures also fail CI.
+The positive CLI gate expects exit code **0**. The weaker candidate check expects **1**, which means a configured quality threshold failed. The missing dataset check expects **2**, which means invalid configuration, missing evidence, unavailable infrastructure, authentication failure, or another inability to make a valid decision. Other job command failures also fail CI.
 
 - `python-coverage`: `coverage.xml`
 - `offline-evaluation-reports`: sanitised `report.json` and `junit.xml`
@@ -28,7 +28,7 @@ PowerShell:
 ```powershell
 $env:POSTGRES_USER = "tracepilot"
 $env:POSTGRES_PASSWORD = "ci-only-password"
-$env:POSTGRES_DB = "tracepilot_test"
+$env:POSTGRES_DB = "tracepilot"
 $env:TRACEPILOT_DB_HOST = "127.0.0.1"
 $env:TRACEPILOT_DB_PORT = "5432"
 $env:TEST_DATABASE_URL = "postgresql+psycopg://tracepilot:ci-only-password@127.0.0.1:5432/tracepilot_test"
@@ -36,8 +36,7 @@ $env:REDIS_URL = "redis://127.0.0.1:6379/15"
 uv sync --locked
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy src/tracepilot src/tracepilot_eval
-uv run mypy src/tracepilot_api # currently reports baseline errors
+uv run mypy src/tracepilot src/tracepilot_eval src/tracepilot_api
 uv run alembic upgrade head
 uv run pytest tests -q --cov=src --cov-report=xml --cov-report=term
 uv run python -m tracepilot_api.openapi --output "$env:TEMP/openapi.json"
@@ -47,14 +46,13 @@ Compare-Object (Get-Content apps/web/openapi.json) (Get-Content "$env:TEMP/opena
 POSIX shell:
 
 ```sh
-export POSTGRES_USER=tracepilot POSTGRES_PASSWORD=ci-only-password POSTGRES_DB=tracepilot_test
+export POSTGRES_USER=tracepilot POSTGRES_PASSWORD=ci-only-password POSTGRES_DB=tracepilot
 export TRACEPILOT_DB_HOST=127.0.0.1 TRACEPILOT_DB_PORT=5432
 export TEST_DATABASE_URL=postgresql+psycopg://tracepilot:ci-only-password@127.0.0.1:5432/tracepilot_test
 export REDIS_URL=redis://127.0.0.1:6379/15
 uv sync --locked
 uv run ruff check . && uv run ruff format --check .
-uv run mypy src/tracepilot src/tracepilot_eval
-uv run mypy src/tracepilot_api # currently reports baseline errors
+uv run mypy src/tracepilot src/tracepilot_eval src/tracepilot_api
 uv run alembic upgrade head
 uv run pytest tests -q --cov=src --cov-report=xml --cov-report=term
 uv run python -m tracepilot_api.openapi --output /tmp/openapi.json

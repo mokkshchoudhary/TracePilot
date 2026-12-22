@@ -8,7 +8,12 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   timeout: 30000,
-  use: { baseURL: `http://127.0.0.1:${webPort}`, trace: "retain-on-failure" },
+  use: {
+    baseURL: `http://127.0.0.1:${webPort}`,
+    trace: "retain-on-failure",
+    // Charts skip their intro animation, so screenshots never catch them half drawn.
+    contextOptions: { reducedMotion: "reduce" },
+  },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {

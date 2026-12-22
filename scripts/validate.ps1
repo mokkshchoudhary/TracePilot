@@ -1,19 +1,19 @@
 param([switch]$SkipE2E)
 $ErrorActionPreference = 'Stop'
+Set-Location (Split-Path $PSScriptRoot -Parent)
 $results = New-Object System.Collections.Generic.List[object]
-function Run-Step([string]$Name, [string]$Exe, [string[]]$Args, [string]$Directory = (Get-Location).Path, [switch]$NonBlocking) {
+function Run-Step([string]$Name, [string]$Exe, [string[]]$Arguments, [string]$Directory = (Get-Location).Path) {
     Push-Location $Directory
-    try { & $Exe @Args; $code = $LASTEXITCODE }
+    try { & $Exe @Arguments; $code = $LASTEXITCODE }
     catch { $code = 1; Write-Host $_ }
     finally { Pop-Location }
-    $state = if ($code -eq 0) { 'PASS' } elseif ($NonBlocking) { 'WARN' } else { 'FAIL' }
+    $state = if ($code -eq 0) { 'PASS' } else { 'FAIL' }
     $script:results.Add([pscustomobject]@{ Step = $Name; Result = $state; ExitCode = $code })
     Write-Host "$state $Name"
 }
 Run-Step 'ruff check' 'uv' @('run','ruff','check','.')
 Run-Step 'ruff format' 'uv' @('run','ruff','format','--check','.')
-Run-Step 'mypy SDK and eval' 'uv' @('run','mypy','src/tracepilot','src/tracepilot_eval')
-Run-Step 'mypy API (non-blocking)' 'uv' @('run','mypy','src/tracepilot_api') -NonBlocking
+Run-Step 'mypy' 'uv' @('run','mypy','src/tracepilot','src/tracepilot_eval','src/tracepilot_api')
 Run-Step 'pytest unit' 'uv' @('run','pytest','tests/unit','-q')
 Run-Step 'pytest integration' 'uv' @('run','pytest','tests/integration','-q')
 $web = Join-Path (Get-Location).Path 'apps/web'

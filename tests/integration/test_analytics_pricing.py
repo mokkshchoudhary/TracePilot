@@ -127,6 +127,16 @@ def test_analytics_costs_use_cached_rates_and_root_latency(client):
     assert data["cost"]["priced_span_count"] == 1
     assert data["cost"]["unpriced_span_count"] == 3
     assert data["cost"]["partial"] is True
+    # An unpriced span makes a bucket partial; it must not blank the priced part of the chart.
+    series = c.get(
+        "/v1/analytics/timeseries?metric=cost&bucket=hour"
+        "&start_from=2026-04-01T12:00:00Z&start_to=2026-04-01T14:00:00Z",
+        headers=h,
+    ).json()["items"]
+    assert [(item["value"], item["partial"]) for item in series] == [
+        ("0.00019000000000000000", True),
+        (None, True),
+    ]
     models = c.get("/v1/analytics/models", headers=h).json()
     fixture_model = next(row for row in models if row["model"] == "fixture-model")
     assert fixture_model["cost"]["by_currency"][0]["amount"] == "0.00019000000000000000"

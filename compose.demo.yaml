@@ -11,6 +11,10 @@ services:
   web:
     environment:
       TRACEPILOT_MODE: demo
+    # Open only on seeded data. This also lets `up --wait` accept the one-shot seed exiting.
+    depends_on:
+      demo-seed:
+        condition: service_completed_successfully
   demo-seed:
     image: tracepilot-api
     command: ["python", "-m", "tracepilot_api.seed", "--demo"]
@@ -25,4 +29,6 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     restart: "no"

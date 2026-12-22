@@ -1,5 +1,6 @@
 param()
 $ErrorActionPreference = 'Stop'
+Set-Location (Split-Path $PSScriptRoot -Parent)
 function Invoke-Native([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory = (Get-Location).Path) {
     Push-Location $WorkingDirectory
     try { & $Exe @Arguments; if ($LASTEXITCODE -ne 0) { throw "$Exe failed with exit code $LASTEXITCODE" } }
@@ -14,7 +15,8 @@ if (-not (Test-Path '.env')) {
     try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
     $password = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','A').Replace('/','B')
     $template = [regex]::Replace($template, '(?m)^POSTGRES_PASSWORD=.*$', "POSTGRES_PASSWORD=$password")
-    Set-Content -Path '.env' -Value $template -NoNewline -Encoding UTF8
+    # Windows PowerShell's UTF8 encoding adds a byte-order mark; .env must not have one.
+    [IO.File]::WriteAllText((Join-Path (Get-Location).Path '.env'), $template)
 }
 Invoke-Native 'uv' @('sync', '--locked')
 Invoke-Native 'npm' @('ci') (Join-Path (Get-Location).Path 'apps/web')

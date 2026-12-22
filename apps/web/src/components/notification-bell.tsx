@@ -1,4 +1,5 @@
 "use client";
+import { utc } from "@/lib/format";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Notification, Page } from "@/lib/incidents";
@@ -49,7 +50,20 @@ export function NotificationBell() {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        ♧
+        <svg
+          aria-hidden="true"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M6 9a6 6 0 0 1 12 0c0 6 2 8 2 8H4s2-2 2-8" />
+          <path d="M10 21h4" />
+        </svg>
         {count !== null && count > 0 && (
           <span className="notification-count">{count > 99 ? "99+" : count}</span>
         )}
@@ -84,7 +98,7 @@ export function NotificationBell() {
               key={item.id}
             >
               <Link href={`/incidents/${item.incident_id}`} onClick={() => setOpen(false)}>
-                {item.event} · {new Date(item.created_at).toLocaleString()}
+                {item.event} · {utc(item.created_at)}
               </Link>
               {!item.read_at && (
                 <button className="text-button" onClick={() => void markRead(item)}>

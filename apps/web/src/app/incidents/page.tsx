@@ -1,3 +1,4 @@
+import { utc } from "@/lib/format";
 import Link from "next/link";
 import { Shell } from "@/components/shell";
 import { apiGet } from "@/lib/server/api";
@@ -89,8 +90,8 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Qu
                             </span>
                           )}
                         </td>
-                        <td>{new Date(x.opened_at).toLocaleString()}</td>
-                        <td>{x.resolved_at ? new Date(x.resolved_at).toLocaleString() : "—"}</td>
+                        <td>{utc(x.opened_at)}</td>
+                        <td>{x.resolved_at ? utc(x.resolved_at) : "—"}</td>
                         <td>{x.last_value ?? "—"}</td>
                         <td>{x.peak_value ?? "—"}</td>
                         <td>{x.breach_count}</td>
