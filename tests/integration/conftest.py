@@ -2,6 +2,7 @@ import os
 import socket
 import threading
 import time
+import uuid
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
@@ -67,7 +68,13 @@ def client(database_url):
         db.add(project)
         db.flush()
         raw, digest = issue_key()
-        db.add(ApiKey(project_id=project.id, key_digest=digest))
+        db.add(
+            ApiKey(
+                project_id=project.id,
+                key_digest=digest,
+                scopes=["traces:read", "traces:write", "evaluations:run"],
+            )
+        )
         project_id = project.id
     app = create_app()
 
@@ -77,6 +84,69 @@ def client(database_url):
 
     app.dependency_overrides[get_db] = override
     return TestClient(app), raw, project_id, factory
+
+
+@pytest.fixture
+def evaluation_worker(database_url, monkeypatch):
+    """Run the real Celery worker on isolated Redis DB 15 and the test DB."""
+    import subprocess
+    import sys
+
+    import redis
+
+    redis_url = "redis://127.0.0.1:6379/15"
+    broker = redis.Redis.from_url(redis_url)
+    broker.ping()
+    broker.flushdb()
+    monkeypatch.setenv("REDIS_URL", redis_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    from tracepilot_api.config import get_settings
+
+    get_settings.cache_clear()
+    from tracepilot_api.worker import celery_app
+
+    worker = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "celery",
+            "-A",
+            "tracepilot_api.worker",
+            "worker",
+            "--pool=solo",
+            "--loglevel=ERROR",
+            "--without-gossip",
+            "--without-mingle",
+            "--without-heartbeat",
+            f"--hostname=test-{uuid.uuid4().hex}@%h",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=os.environ.copy(),
+    )
+    deadline = time.monotonic() + 10
+    ready = False
+    while time.monotonic() < deadline and worker.poll() is None:
+        try:
+            replies = celery_app.control.inspect(timeout=0.5).ping() or {}
+            if replies:
+                ready = True
+                break
+        except Exception:
+            pass
+        time.sleep(0.1)
+    if not ready:
+        worker.terminate()
+        worker.wait(timeout=10)
+        pytest.fail("real Celery worker did not answer readiness ping")
+    try:
+        yield
+    finally:
+        worker.terminate()
+        worker.wait(timeout=10)
+        broker.flushdb()
+        broker.close()
+        get_settings.cache_clear()
 
 
 @pytest.fixture

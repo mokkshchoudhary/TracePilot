@@ -23,6 +23,8 @@ class Settings(BaseSettings):
         default="http://127.0.0.1:3000,http://localhost:3000",
         validation_alias=AliasChoices("TRACEPILOT_ALLOWED_ORIGINS", "ALLOWED_ORIGINS"),
     )
+    redis_url: str = "redis://127.0.0.1:6379/0"
+    provider_concurrency: str = "mock=8,openai=2,ollama=2"
 
     @property
     def origin_set(self) -> set[str]:

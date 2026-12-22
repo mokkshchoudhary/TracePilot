@@ -52,7 +52,7 @@ def test_migration_0003_empty_database_upgrade_downgrade_upgrade(migration_datab
     command.upgrade(cfg, "head")
     with create_engine(migration_database_url).connect() as connection:
         assert (
-            connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0005"
+            connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0006"
         )
 
 

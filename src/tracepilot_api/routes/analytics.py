@@ -144,6 +144,26 @@ def overview(
     token_input = tokens["input"] if seen else None
     token_cached = tokens["cached_input"] if seen else None
     token_output = tokens["output"] if seen else None
+    quality = (
+        db.execute(
+            text("""
+      WITH latest AS (
+        SELECT r.id FROM runs r WHERE r.project_id=:project_id AND r.status='succeeded'
+          AND (CAST(:start_from AS timestamptz) IS NULL OR r.finished_at>=:start_from)
+          AND (CAST(:start_to AS timestamptz) IS NULL OR r.finished_at<:start_to)
+        ORDER BY r.finished_at DESC, r.id DESC LIMIT 1
+      )
+      SELECT avg(rr.score) AS mean_score, count(rr.score) AS scored,
+        count(DISTINCT ri.id) AS denominator
+      FROM latest JOIN run_items ri ON ri.run_id=latest.id
+      JOIN run_results rr ON rr.run_item_id=ri.id
+      WHERE rr.kind='evaluator' AND rr.name='task_completion' AND rr.skipped=false
+    """),
+            p,
+        )
+        .mappings()
+        .one()
+    )
     return {
         "request_count": roots["requests"],
         "error_count": roots["errors"],
@@ -161,7 +181,14 @@ def overview(
             "unpriced_span_count": unpriced_count,
             "partial": unpriced_count > 0,
         },
-        "quality": {"mean_score": None, "scored_count": 0, "sampled_denominator": 0},
+        "quality": {
+            "mean_score": float(quality["mean_score"])
+            if quality["mean_score"] is not None
+            else None,
+            "scored_count": quality["scored"] or 0,
+            "sampled_denominator": quality["denominator"] or 0,
+            "rule": "latest succeeded run in the selected time range; task_completion evaluator",
+        },
         "filters": {
             "environment": environment,
             "service": service,

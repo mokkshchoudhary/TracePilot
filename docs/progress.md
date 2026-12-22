@@ -2,18 +2,19 @@
 
 Work is delegated to Codex agents through gaffer task briefs (`.gaffer/tasks/*.md`, local only); every result below was re-verified by running the commands listed. "Verified" means a command was run on this machine and its output observed.
 
-## Status by milestone (2026-12-22)
+## Status by milestone (updated 2026-12-22 03:20 UTC)
 
 | Milestone | State | Evidence |
 | --- | --- | --- |
-| 1. Trace end to end | Done, verified | Demo exit 0 against live API on port 8010; `uv run pytest tests -q` 31 passed at M1 close |
-| 2. Trace explorer | API done + verified (filters, tied-timestamp cursors, sessions, seed: 29 API tests). Web built (vitest/lint/typecheck/build pass); 3 Playwright specs being fixed | `.gaffer/logs/m2-*.verdict.txt` |
-| 3. Accounts, analytics | Auth API in progress (isolated checkout `g:\TracePilot-m3`, merged back when green); analytics API + web queued | |
-| 4. Datasets, evaluation | Evaluation library done: 530 synthetic cases (seed 20261222), 14 evaluators, judge rubrics, simulated judge, agreement maths, mock provider: 74 tests. Dataset + runs API queued | `datasets/synthetic/MANIFEST.json` |
-| 5. Prompts, experiments, CI | Queued | |
-| 6. Instrumentation, incidents, replay | SDK batching/retry/sampling/OTel allowlist done (27 SDK tests); 3 example apps + integrations done (35 tests); live-capable adapters in progress; server batch/OTLP brief written | |
-| 7. Release, benchmarks | Terraform example validated (`terraform fmt/init/validate` in Docker); benchmark tooling done (10 tests, no measured numbers yet) | `infrastructure/terraform`, `benchmarks/` |
+| 1. Trace end to end | Done, verified | Demo exit 0 on port 8010; integration tests on real PostgreSQL |
+| 2. Trace explorer | Done, verified | 29 API tests; Playwright: filters, span deep link, tied-timestamp pagination, project isolation, no key in page/JS; `docs/screenshots/m2-*.png` |
+| 3. Accounts, analytics | Done, verified | Identity API (sessions, CSRF, origins, rate limits, roles, invitations, scoped keys, audit) + pricing/analytics API: 250 Python tests; web: setup/login/invite/settings/overview/models/costs; Playwright 2 specs green; `docs/screenshots/m3-*.png` |
+| 4. Datasets, evaluation | Eval library (530 synthetic cases, 14 evaluators, simulated judge, agreement, mock + OpenAI-compatible + Ollama adapters; 112 tests) and datasets API (snapshots, JSONL import/export; 276 Python tests total) done. Runs/Celery API in progress; web queued | `datasets/synthetic/MANIFEST.json` |
+| 5. Prompts, experiments, CI | CLI `tracepilot evaluate` + SDK prompt client done against a fixed contract (53 tests); server API brief ready; CI workflow queued | `docs/cli.md` |
+| 6. Instrumentation, incidents, replay | SDK batching/retry/sampling/OTel allowlist done; 3 example apps done; server batch/OTLP brief ready; incidents/replay queued | `examples/README.md` |
+| 7. Release, benchmarks | Terraform example validated in Docker; benchmark tooling done (no measured numbers yet); mypy clean for SDK/eval; Docker images + full compose in progress | `infrastructure/terraform`, `benchmarks/` |
 
+Git: pushed to https://github.com/mokkshchoudhary/TracePilot (`main`), latest `785f79f`.
 ## Milestone 1
 
 ### Completed requirements
@@ -41,4 +42,4 @@ Work is delegated to Codex agents through gaffer task briefs (`.gaffer/tasks/*.m
 
 ## Next unfinished action
 
-Fix the 3 failing M2 Playwright specs (`m2-web-fix`), merge M3 auth API from the isolated checkout, then M3 analytics API + M3 web.
+Merge M4 runs/Celery API, then M4 web + M5 API in parallel; then M6 server (batch/OTLP, alerts/incidents, replay/snapshots/retention) and M7 operations, benchmarks, docs.

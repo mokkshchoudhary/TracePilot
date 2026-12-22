@@ -17,6 +17,11 @@ services:
       timeout: 3s
       retries: 30
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
 
   redis:
     image: redis:7.4-alpine
@@ -31,6 +36,102 @@ services:
       timeout: 3s
       retries: 30
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  migrate:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment: &api-environment
+      TRACEPILOT_DB_HOST: db
+      TRACEPILOT_DB_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-tracepilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tracepilot}
+      REDIS_URL: redis://redis:6379/0
+      TRACEPILOT_ALLOWED_ORIGINS: http://127.0.0.1:${TRACEPILOT_WEB_PORT:-3000},http://localhost:${TRACEPILOT_WEB_PORT:-3000}
+      TRACEPILOT_COOKIE_SECURE: auto
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    logging: &bounded-logs
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  api:
+    image: tracepilot-api
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    command: ["uvicorn", "tracepilot_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: *api-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TRACEPILOT_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    logging: *bounded-logs
+
+  worker:
+    image: tracepilot-api
+    command: ["celery", "-A", "tracepilot_api.worker", "worker", "--loglevel=info", "--concurrency=2"]
+    environment: *api-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A tracepilot_api.worker inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    logging: *bounded-logs
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    environment:
+      TRACEPILOT_API_URL: http://api:8000
+      NEXT_TELEMETRY_DISABLED: "1"
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "127.0.0.1:${TRACEPILOT_WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    logging: *bounded-logs
+
+  # scheduler:
+  #   image: tracepilot-api
+  #   command: ["python", "-m", "tracepilot_api.scheduler"]
 
 volumes:
   pgdata:

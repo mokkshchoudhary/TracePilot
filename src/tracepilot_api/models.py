@@ -387,3 +387,131 @@ class SnapshotCase(Base):
     position: Mapped[int] = mapped_column(Integer, primary_key=True)
     external_id: Mapped[str] = mapped_column(String(128), nullable=False)
     content: Mapped[dict] = mapped_column(JSONB, nullable=False)
+
+
+class EvaluationRun(Base):
+    __tablename__ = "runs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["snapshot_id", "project_id"],
+            ["dataset_snapshots.id", "dataset_snapshots.project_id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("project_id", "id", name="uq_run_project_id"),
+        CheckConstraint(
+            "status IN ('queued','running','succeeded','failed','cancelled')", name="ck_run_status"
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    config: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    config_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    total_cases: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    succeeded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cancelled: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    skipped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RunItem(Base):
+    __tablename__ = "run_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["run_id", "project_id"], ["runs.id", "runs.project_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("run_id", "external_id", name="uq_run_item_external"),
+        UniqueConstraint("id", "project_id", name="uq_run_item_project_id"),
+        CheckConstraint(
+            "status IN ('queued','running','succeeded','failed','cancelled')",
+            name="ck_run_item_status",
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    external_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    content: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_owner: Mapped[str | None] = mapped_column(String(128))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    output: Mapped[dict | None] = mapped_column(JSONB)
+    latency_ms: Mapped[float | None] = mapped_column()
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    error_type: Mapped[str | None] = mapped_column(String(64))
+    error_category: Mapped[str | None] = mapped_column(String(16))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RunResult(Base):
+    __tablename__ = "run_results"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["run_item_id", "project_id"],
+            ["run_items.id", "run_items.project_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("result_key", name="uq_run_result_key"),
+        UniqueConstraint("id", "project_id", name="uq_run_result_project_id"),
+        CheckConstraint("kind IN ('evaluator','judge')", name="ck_run_result_kind"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    run_item_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    version: Mapped[str] = mapped_column(String(32), nullable=False)
+    result_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    score: Mapped[Decimal | None] = mapped_column(Numeric(8, 6))
+    passed: Mapped[bool | None] = mapped_column(Boolean)
+    skipped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    skip_reason: Mapped[str | None] = mapped_column(String(128))
+    explanation: Mapped[str | None] = mapped_column(String(1000))
+    simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    judge_error: Mapped[str | None] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class HumanLabel(Base):
+    __tablename__ = "human_labels"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["run_result_id", "project_id"],
+            ["run_results.id", "run_results.project_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("run_result_id", "reviewer_user_id", name="uq_human_label_reviewer"),
+        CheckConstraint("score IS NULL OR score BETWEEN 1 AND 5", name="ck_human_label_score"),
+        CheckConstraint("passed IS NULL OR score IS NULL", name="ck_human_label_one_value"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    run_result_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    reviewer_user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    score: Mapped[int | None] = mapped_column(Integer)
+    passed: Mapped[bool | None] = mapped_column(Boolean)
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

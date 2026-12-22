@@ -1,0 +1,15 @@
+.git
+.venv
+node_modules
+.next
+.env
+.tracepilot
+.gaffer
+test-results
+playwright-report
+docs/screenshots
+docs/videos
+benchmarks/results
+infrastructure/terraform/.terraform
+infrastructure/terraform/*.tfstate
+infrastructure/terraform/*.tfstate.*
