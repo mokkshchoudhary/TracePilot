@@ -112,6 +112,7 @@ def evaluation_worker(database_url, monkeypatch):
     broker.flushdb()
     monkeypatch.setenv("REDIS_URL", redis_url)
     monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("TRACEPILOT_TEST_PAID_PROVIDER", "1")
     from tracepilot_api.config import get_settings
 
     get_settings.cache_clear()

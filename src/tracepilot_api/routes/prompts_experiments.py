@@ -25,6 +25,7 @@ from tracepilot_api.models import (
     EvaluationRun,
     Experiment,
     ExperimentArm,
+    ModelPrice,
     Project,
     Prompt,
     PromptLabel,
@@ -540,6 +541,7 @@ class ExperimentCreate(Strict):
 
 
 def _experiment_plan(body, project_id, db):
+    pricing_snapshot = []
     match = re.fullmatch(r"([a-z0-9][a-z0-9_.-]{0,63})(?:@([1-9][0-9]*))?", body.dataset)
     if not match:
         raise ApiError(404, "dataset_not_found", "Dataset not found.")
@@ -569,9 +571,51 @@ def _experiment_plan(body, project_id, db):
             raise ApiError(
                 402, "budget_required", "A spending limit is required for paid configurations."
             )
-        raise ApiError(
-            402, "unknown_price", "No price is available for this provider configuration."
-        )
+        project = db.get(Project, project_id)
+        prices = []
+        for model in models:
+            row = db.scalar(
+                select(ModelPrice)
+                .where(
+                    ModelPrice.provider == body.provider,
+                    ModelPrice.model == model,
+                    ModelPrice.effective_from <= datetime.now(UTC),
+                    (
+                        ModelPrice.effective_to.is_(None)
+                        | (ModelPrice.effective_to > datetime.now(UTC))
+                    ),
+                    (
+                        ModelPrice.organization_id.is_(None)
+                        | (ModelPrice.organization_id == project.organization_id)
+                    ),
+                )
+                .order_by(ModelPrice.organization_id.desc().nulls_last())
+                .limit(1)
+            )
+            if row is None:
+                raise ApiError(
+                    402, "unknown_price", "No price is available for this provider configuration."
+                )
+            prices.append(
+                {
+                    "provider": body.provider,
+                    "model": model,
+                    "currency": row.currency,
+                    "input_per_million": str(row.input_per_million),
+                    "output_per_million": str(row.output_per_million),
+                    "cached_input_per_million": str(row.cached_input_per_million),
+                }
+            )
+        if len({p["currency"] for p in prices}) > 1:
+            raise ApiError(
+                422, "currency_mismatch", "Experiment model prices must use one currency."
+            )
+        requested_currency = body.spending_limit.get("currency", "USD").upper()
+        if requested_currency != prices[0]["currency"]:
+            raise ApiError(
+                422, "currency_mismatch", "Spending limit currency must match model prices."
+            )
+        pricing_snapshot = prices
     evals = body.evaluators or [{"name": "task_completion", "version": "1", "config": {}}]
     for spec in evals:
         try:
@@ -592,13 +636,28 @@ def _experiment_plan(body, project_id, db):
             for model in models
         )
     ]
-    return snapshot, combos, evals, count
+    return snapshot, combos, evals, count, pricing_snapshot
 
 
-def _estimate(body, combos, cases):
+def _estimate(body, combos, cases, pricing_snapshot=None):
+    amount = Decimal("0")
+    snapshot = pricing_snapshot or []
+    for _, _, version, model in combos:
+        price = next((p for p in snapshot if p["model"] == model), None)
+        if price:
+            input_tokens = len(version.text)
+            output_tokens = int(body.params.get("max_tokens", 1024))
+            amount += (
+                cases
+                * (
+                    Decimal(input_tokens) * Decimal(price["input_per_million"])
+                    + Decimal(output_tokens) * Decimal(price["output_per_million"])
+                )
+                / Decimal(1_000_000)
+            )
     return {
         "currency": body.spending_limit.get("currency", "USD") if body.spending_limit else "USD",
-        "amount": "0.000000",
+        "amount": str(amount.quantize(Decimal("0.000001"))),
         "unknown_prices": [],
     }
 
@@ -609,14 +668,14 @@ def preview_experiment(
     principal: Principal = Depends(require("experiments:run")),
     db: Session = Depends(get_db),
 ):
-    snapshot, combos, _, cases = _experiment_plan(body, principal.project_id, db)
+    snapshot, combos, _, cases, prices = _experiment_plan(body, principal.project_id, db)
     judges = len(body.judge_rubrics)
     return {
         "cases": cases,
         "configurations": len(combos),
         "primary_calls": cases * len(combos),
         "judge_calls": cases * len(combos) * judges,
-        "estimate": _estimate(body, combos, cases),
+        "estimate": _estimate(body, combos, cases, prices),
     }
 
 
@@ -637,8 +696,8 @@ def create_experiment(
     principal: Principal = Depends(require("experiments:run")),
     db: Session = Depends(get_db),
 ):
-    snapshot, combos, evals, cases = _experiment_plan(body, principal.project_id, db)
-    estimate = _estimate(body, combos, cases)
+    snapshot, combos, evals, cases, prices = _experiment_plan(body, principal.project_id, db)
+    estimate = _estimate(body, combos, cases, prices)
     manifest = {
         "dataset_snapshot_id": str(snapshot.id),
         "dataset": snapshot.name,
@@ -650,7 +709,8 @@ def create_experiment(
         "judge_rubrics": body.judge_rubrics,
         "seed": body.seed,
         "application_version": {"package": "0.1.0", "git_commit": None},
-        "pricing_snapshot": [],
+        "pricing_snapshot": prices,
+        "estimated_cost": estimate["amount"],
     }
     prompt_manifest = []
     experiment = Experiment(
@@ -789,6 +849,15 @@ def _experiment_out(db, exp, include_manifest=True):
                 "skipped": run.skipped,
             }
         )
+    skipped_budget_items = (
+        db.scalar(
+            select(func.count())
+            .select_from(RunItem)
+            .join(ExperimentArm, ExperimentArm.run_id == RunItem.run_id)
+            .where(ExperimentArm.experiment_id == exp.id, RunItem.status == "skipped")
+        )
+        or 0
+    )
     result = {
         "id": str(exp.id),
         "status": status,
@@ -796,9 +865,31 @@ def _experiment_out(db, exp, include_manifest=True):
             "configurations": len(arms),
             "primary_calls": sum(db.get(EvaluationRun, a.run_id).total_cases for a in arms),
         },
-        "estimate": {"currency": exp.currency, "amount": "0.000000", "unknown_prices": []},
+        "estimate": {
+            "currency": exp.currency,
+            "amount": exp.manifest.get("estimated_cost", "0.000000"),
+            "unknown_prices": [],
+        },
         "arms": progress,
         "created_at": exp.created_at,
+        "budget": {
+            "currency": exp.currency,
+            "limit": format(exp.budget_limit, ".6f") if exp.budget_limit is not None else None,
+            "reserved": format(exp.budget_reserved, ".6f"),
+            "spent": format(exp.budget_spent, ".6f"),
+            "remaining": format(
+                max(Decimal("0"), exp.budget_limit - exp.budget_reserved - exp.budget_spent),
+                ".6f",
+            )
+            if exp.budget_limit is not None
+            else None,
+            "exhausted": exp.budget_limit is not None
+            and (
+                skipped_budget_items > 0
+                or exp.budget_limit - exp.budget_reserved - exp.budget_spent <= 0
+            ),
+            "skipped_budget_items": skipped_budget_items,
+        },
     }
     if include_manifest:
         result["manifest"] = exp.manifest
@@ -968,6 +1059,19 @@ def compare_experiment(
             missing.append(f"arm {a.arm} is not finished")
         if o["metrics"]["scored"] == 0:
             missing.append(f"arm {a.arm} has no scored cases")
+    skipped_budget = (
+        db.scalar(
+            select(func.count())
+            .select_from(RunItem)
+            .join(ExperimentArm, ExperimentArm.run_id == RunItem.run_id)
+            .where(ExperimentArm.experiment_id == exp.id, RunItem.status == "skipped")
+        )
+        or 0
+    )
+    if skipped_budget:
+        missing.append(
+            f"{skipped_budget} item(s) skipped because the experiment budget was exhausted"
+        )
     distributions = {
         name: {
             "buckets": [

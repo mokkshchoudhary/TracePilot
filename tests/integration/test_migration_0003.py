@@ -5,6 +5,7 @@ from urllib.parse import urlsplit, urlunsplit
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from tracepilot_api.config import get_settings
@@ -52,7 +53,8 @@ def test_migration_0003_empty_database_upgrade_downgrade_upgrade(migration_datab
     command.upgrade(cfg, "head")
     with create_engine(migration_database_url).connect() as connection:
         assert (
-            connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0007"
+            connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            == ScriptDirectory.from_config(cfg).get_current_head()
         )
 
 

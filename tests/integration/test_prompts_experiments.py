@@ -2,6 +2,7 @@ import secrets
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import func, select
@@ -10,8 +11,11 @@ from tracepilot_api.datasets import load_synthetic
 from tracepilot_api.models import (
     AuditEvent,
     AuthSession,
+    Experiment,
     ExperimentArm,
+    ExperimentBudgetReservation,
     Membership,
+    ModelPrice,
     Project,
     PromptVersion,
     RunItem,
@@ -212,6 +216,219 @@ def test_missing_dataset_prompt_and_paid_budget_errors(client):
     base["spending_limit"] = {"currency": "USD", "amount": "1.00"}
     denied = api.post("/v1/experiments/preview", headers=_headers(key), json=base)
     assert denied.status_code == 402 and denied.json()["error"]["code"] == "unknown_price"
+
+
+def _paid_price(factory, project_id, model="testpaid-fixed"):
+    with factory.begin() as db:
+        project = db.get(Project, project_id)
+        db.add(
+            ModelPrice(
+                organization_id=project.organization_id,
+                provider="testpaid",
+                model=model,
+                currency="USD",
+                input_per_million=Decimal("1"),
+                cached_input_per_million=Decimal("0"),
+                output_per_million=Decimal("2"),
+                effective_from=datetime(2020, 1, 1, tzinfo=UTC),
+            )
+        )
+
+
+def _wait_experiment(api, headers, eid, timeout=60):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = api.get(f"/v1/experiments/{eid}", headers=headers).json()
+        if state["status"] in {"succeeded", "failed", "cancelled"}:
+            return state
+        time.sleep(0.05)
+    raise AssertionError("experiment worker did not finish")
+
+
+def _paid_experiment(api, key, project_id, factory, model="testpaid-fixed", **extra):
+    load_synthetic(project_id, factory=factory)
+    seed_demo_prompts(project_id, factory)
+    _paid_price(factory, project_id, model)
+    payload = {
+        "dataset": "support-smoke-v1",
+        "provider": "testpaid",
+        "prompts": ["support@1"],
+        "models": [model],
+        "spending_limit": {"currency": "USD", "amount": "1.00"},
+        **extra,
+    }
+    response = api.post("/v1/experiments", headers=_headers(key), json=payload)
+    assert response.status_code == 202, response.text
+    return response.json()["id"]
+
+
+def test_paid_experiment_reserves_caps_and_reports_exact_spend(client, evaluation_worker):
+    api, key, project_id, factory = client
+    load_synthetic(project_id, factory=factory)
+    seed_demo_prompts(project_id, factory)
+    _paid_price(factory, project_id)
+    prompt = "x" * 100
+    custom = api.post(
+        "/v1/prompts",
+        headers=_developer(api, factory, project_id),
+        json={"name": "budget", "text": prompt},
+    )
+    assert custom.status_code == 201, custom.text
+    worst = (Decimal(len(prompt)) * 1 + Decimal(20) * 2) / 1_000_000
+    payload = {
+        "dataset": "support-smoke-v1",
+        "provider": "testpaid",
+        "prompts": ["budget@1"],
+        "models": ["testpaid-fixed"],
+        "params": {"max_tokens": 20},
+        "spending_limit": {"currency": "USD", "amount": str(worst * 3)},
+    }
+    created = api.post("/v1/experiments", headers=_headers(key), json=payload)
+    assert created.status_code == 202, created.text
+    state = _wait_experiment(api, _headers(key), created.json()["id"])
+    assert state["budget"]["exhausted"] is True
+    assert Decimal(str(state["budget"]["spent"])) == Decimal("0.000420")
+    assert Decimal(str(state["budget"]["reserved"])) == 0
+    assert state["budget"]["skipped_budget_items"] == 21
+    assert state["arms"][0]["succeeded"] == 3
+    items = api.get(
+        f"/v1/runs/{state['arms'][0]['run_id']}/items",
+        headers=_headers(key),
+        params={"status": "skipped", "limit": 100},
+    )
+    assert items.status_code == 200
+    assert {item["skip_reason"] for item in items.json()["items"]} == {"budget_exhausted"}
+    with factory() as db:
+        skipped = db.scalars(
+            select(RunItem)
+            .join(ExperimentArm, ExperimentArm.run_id == RunItem.run_id)
+            .where(
+                ExperimentArm.experiment_id == uuid.UUID(created.json()["id"]),
+                RunItem.status == "skipped",
+            )
+        ).all()
+        assert len(skipped) == 21
+        assert {row.skip_reason for row in skipped} == {"budget_exhausted"}
+        reservations = db.scalars(
+            select(ExperimentBudgetReservation).where(
+                ExperimentBudgetReservation.experiment_id == uuid.UUID(created.json()["id"])
+            )
+        ).all()
+        assert len(reservations) == 3
+        assert sum(r.state == "settled" for r in reservations) == 3
+        assert sum(r.state == "released" for r in reservations) == 0
+    comparison = api.get(
+        f"/v1/experiments/{created.json()['id']}/comparison",
+        headers=_headers(key),
+        params={"baseline": "budget@1|testpaid-fixed", "candidate": "budget@1|testpaid-fixed"},
+    )
+    assert any("budget was exhausted" in x for x in comparison.json()["missing_evidence"])
+
+
+@pytest.mark.parametrize(
+    ("model", "expected_spent"),
+    [
+        ("testpaid-flaky-usage", Decimal("0.006720")),
+        ("testpaid-flaky-no-usage", Decimal("0.003360")),
+    ],
+)
+def test_paid_retries_charge_only_billed_attempts(client, evaluation_worker, model, expected_spent):
+    api, key, project_id, factory = client
+    load_synthetic(project_id, factory=factory)
+    seed_demo_prompts(project_id, factory)
+    _paid_price(factory, project_id, model)
+    created = api.post(
+        "/v1/experiments",
+        headers=_headers(key),
+        json={
+            "dataset": "support-smoke-v1",
+            "provider": "testpaid",
+            "prompts": ["support@1"],
+            "models": [model],
+            "spending_limit": {"currency": "USD", "amount": "1.00"},
+        },
+    )
+    assert created.status_code == 202, created.text
+    state = _wait_experiment(api, _headers(key), created.json()["id"])
+    assert Decimal(str(state["budget"]["spent"])) == expected_spent
+    assert Decimal(str(state["budget"]["reserved"])) == 0
+
+
+def test_simulated_judge_is_free_and_free_mock_has_no_reservations(client, evaluation_worker):
+    api, key, project_id, factory = client
+    load_synthetic(project_id, factory=factory)
+    seed_demo_prompts(project_id, factory)
+    created = api.post(
+        "/v1/experiments",
+        headers=_headers(key),
+        json={
+            "dataset": "support-smoke-v1",
+            "prompts": ["support@1"],
+            "judge_rubrics": [{"name": "relevance", "version": "1"}],
+        },
+    )
+    assert created.status_code == 202, created.text
+    _wait_experiment(api, _headers(key), created.json()["id"])
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(ExperimentBudgetReservation)) == 0
+
+
+def test_budget_reservation_lock_and_stale_recovery(client, monkeypatch):
+    # No worker: it would spend the same budget concurrently and make the race nondeterministic.
+    import threading
+
+    from tracepilot_api import jobs
+    from tracepilot_api.jobs import recover_stalled, reserve_experiment_call
+
+    api, key, project_id, factory = client
+    monkeypatch.setattr(jobs, "_factory", factory)
+    eid = _paid_experiment(
+        api, key, project_id, factory, spending_limit={"currency": "USD", "amount": "0.001000"}
+    )
+    with factory() as db:
+        exp = db.get(Experiment, uuid.UUID(eid))
+        item_ids = list(
+            db.scalars(
+                select(RunItem)
+                .join(ExperimentArm, ExperimentArm.run_id == RunItem.run_id)
+                .where(ExperimentArm.experiment_id == exp.id)
+                .limit(2)
+            )
+        )
+    outcomes = []
+    barrier = threading.Barrier(2)
+
+    def reserve(item):
+        barrier.wait()
+        outcomes.append(reserve_experiment_call(eid, item.id, 99, "judge", Decimal("0.000800")))
+
+    threads = [threading.Thread(target=reserve, args=(item,)) for item in item_ids]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(outcomes) == [False, True]
+    with factory.begin() as db:
+        row = db.scalar(
+            select(ExperimentBudgetReservation).where(
+                ExperimentBudgetReservation.experiment_id == uuid.UUID(eid),
+                ExperimentBudgetReservation.attempt == 99,
+            )
+        )
+        row.created_at = datetime.now(UTC) - timedelta(minutes=10)
+        item = db.get(RunItem, row.run_item_id)
+        item.status, item.lease_expires_at = "running", datetime.now(UTC) - timedelta(minutes=1)
+    recover_stalled()
+    with factory() as db:
+        exp = db.get(Experiment, uuid.UUID(eid))
+        row = db.scalar(
+            select(ExperimentBudgetReservation).where(
+                ExperimentBudgetReservation.experiment_id == exp.id,
+                ExperimentBudgetReservation.attempt == 99,
+            )
+        )
+        assert row.state == "released"
+        assert exp.budget_reserved == Decimal("0.000000")
 
 
 def test_experiment_manifest_and_comparison_quality(client, evaluation_worker):

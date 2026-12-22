@@ -103,6 +103,7 @@ def _item_out(item, results, include_private):
         "input_tokens": item.input_tokens,
         "output_tokens": item.output_tokens,
         "error_type": item.error_type,
+        "skip_reason": item.skip_reason,
         "results": [
             {
                 "kind": r.kind,

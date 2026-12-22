@@ -434,7 +434,7 @@ class RunItem(Base):
         UniqueConstraint("run_id", "external_id", name="uq_run_item_external"),
         UniqueConstraint("id", "project_id", name="uq_run_item_project_id"),
         CheckConstraint(
-            "status IN ('queued','running','succeeded','failed','cancelled')",
+            "status IN ('queued','running','succeeded','failed','cancelled','skipped')",
             name="ck_run_item_status",
         ),
     )
@@ -456,6 +456,7 @@ class RunItem(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer)
     error_type: Mapped[str | None] = mapped_column(String(64))
     error_category: Mapped[str | None] = mapped_column(String(16))
+    skip_reason: Mapped[str | None] = mapped_column(String(128))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -652,3 +653,28 @@ class ExperimentArm(Base):
     prompt_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     model: Mapped[str] = mapped_column(String(128), nullable=False)
     estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+
+
+class ExperimentBudgetReservation(Base):
+    __tablename__ = "experiment_budget_reservations"
+    __table_args__ = (
+        ForeignKeyConstraint(["experiment_id"], ["experiments.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["run_item_id"], ["run_items.id"], ondelete="CASCADE"),
+        UniqueConstraint("run_item_id", "attempt", "kind", name="uq_experiment_budget_attempt"),
+        CheckConstraint("kind IN ('primary','judge')", name="ck_experiment_budget_kind"),
+        CheckConstraint(
+            "state IN ('reserved','settled','released')", name="ck_experiment_budget_state"
+        ),
+        CheckConstraint("amount >= 0", name="ck_experiment_budget_amount"),
+        Index("ix_experiment_budget_stale", "state", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    run_item_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="reserved")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

@@ -3,19 +3,28 @@
 import argparse
 import hashlib
 import json
+import os
 import secrets
 import socket
 import time
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import redis
 from sqlalchemy import func, select, text, update
 
 from tracepilot_api.config import get_settings
 from tracepilot_api.db import make_session_factory
-from tracepilot_api.models import EvaluationRun, RunItem, RunResult, SnapshotCase
+from tracepilot_api.models import (
+    EvaluationRun,
+    Experiment,
+    ExperimentBudgetReservation,
+    RunItem,
+    RunResult,
+    SnapshotCase,
+)
 from tracepilot_eval.cases import validate_case
 from tracepilot_eval.evaluators import get as get_evaluator
 from tracepilot_eval.judge import SimulatedJudge, get_rubric
@@ -23,6 +32,7 @@ from tracepilot_eval.providers.mock import generate
 
 _factory = None
 PROVIDER_GENERATOR = generate
+_testpaid_attempts = {}
 
 
 def _sessions():
@@ -48,6 +58,25 @@ def recover_stalled() -> int:
     now = datetime.now(UTC)
     cutoff = now - timedelta(seconds=60)
     with _sessions().begin() as db:
+        stale = db.scalars(
+            select(ExperimentBudgetReservation)
+            .join(RunItem, RunItem.id == ExperimentBudgetReservation.run_item_id)
+            .where(
+                ExperimentBudgetReservation.state == "reserved",
+                ExperimentBudgetReservation.created_at < now - timedelta(minutes=5),
+                (RunItem.lease_expires_at.is_(None)) | (RunItem.lease_expires_at < now),
+            )
+            .with_for_update()
+        ).all()
+        for reservation in stale:
+            exp = db.scalar(
+                select(Experiment)
+                .where(Experiment.id == reservation.experiment_id)
+                .with_for_update()
+            )
+            if exp:
+                exp.budget_reserved -= reservation.amount
+            reservation.state = "released"
         ids = list(
             db.scalars(
                 select(RunItem.id)
@@ -73,6 +102,85 @@ def recover_stalled() -> int:
     for item_id in ids:
         dispatch_item(item_id)
     return len(ids)
+
+
+def _call_cost(snapshot, provider, model, input_tokens, output_tokens):
+    row = next(
+        (p for p in snapshot or [] if p["provider"] == provider and p["model"] == model), None
+    )
+    if row is None:
+        return None
+    return (
+        Decimal(input_tokens) * Decimal(row["input_per_million"])
+        + Decimal(output_tokens) * Decimal(row["output_per_million"])
+    ) / Decimal(1_000_000)
+
+
+def _worst_case(snapshot, provider, model, prompt_text, params):
+    # Conservative heuristic: charge one input token per Unicode code point. This intentionally
+    # overestimates ordinary prose; output uses max_tokens or the documented 1024 token cap.
+    input_tokens = len(prompt_text)
+    output_tokens = int(params.get("max_tokens", 1024))
+    return _call_cost(snapshot, provider, model, input_tokens, output_tokens)
+
+
+def reserve_experiment_call(experiment_id, item_id, attempt, kind, amount):
+    """Reserve under an experiment row lock so concurrent workers cannot overspend."""
+    if amount is None:
+        return True
+    amount = Decimal(amount).quantize(Decimal("0.000001"))
+    with _sessions().begin() as db:
+        exp = db.scalar(select(Experiment).where(Experiment.id == experiment_id).with_for_update())
+        if exp is None or exp.budget_limit is None:
+            return True
+        if exp.budget_spent + exp.budget_reserved + amount > exp.budget_limit:
+            return False
+        existing = db.scalar(
+            select(ExperimentBudgetReservation).where(
+                ExperimentBudgetReservation.run_item_id == item_id,
+                ExperimentBudgetReservation.attempt == attempt,
+                ExperimentBudgetReservation.kind == kind,
+            )
+        )
+        if existing and existing.state == "reserved":
+            return True
+        db.add(
+            ExperimentBudgetReservation(
+                experiment_id=experiment_id,
+                run_item_id=item_id,
+                attempt=attempt,
+                kind=kind,
+                amount=amount,
+                state="reserved",
+            )
+        )
+        exp.budget_reserved += amount
+    return True
+
+
+def settle_experiment_call(item_id, attempt, kind, actual_cost=None, billed=False):
+    with _sessions().begin() as db:
+        reservation = db.scalar(
+            select(ExperimentBudgetReservation)
+            .where(
+                ExperimentBudgetReservation.run_item_id == item_id,
+                ExperimentBudgetReservation.attempt == attempt,
+                ExperimentBudgetReservation.kind == kind,
+                ExperimentBudgetReservation.state == "reserved",
+            )
+            .with_for_update()
+        )
+        if reservation is None:
+            return
+        exp = db.scalar(
+            select(Experiment).where(Experiment.id == reservation.experiment_id).with_for_update()
+        )
+        exp.budget_reserved -= reservation.amount
+        if billed and actual_cost is not None:
+            exp.budget_spent += Decimal(actual_cost)
+            reservation.state = "settled"
+        else:
+            reservation.state = "released"
 
 
 @contextmanager
@@ -120,7 +228,7 @@ def _finish(db, run: EvaluationRun) -> None:
     run.succeeded = sum(i.status == "succeeded" for i in items)
     run.failed = sum(i.status == "failed" for i in items)
     run.cancelled = sum(i.status == "cancelled" for i in items)
-    run.skipped = (
+    run.skipped = sum(i.status == "skipped" for i in items) + (
         db.scalar(
             select(func.count())
             .select_from(RunResult)
@@ -129,7 +237,7 @@ def _finish(db, run: EvaluationRun) -> None:
         )
         or 0
     )
-    if all(i.status in {"succeeded", "failed", "cancelled"} for i in items):
+    if all(i.status in {"succeeded", "failed", "cancelled", "skipped"} for i in items):
         if run.cancel_requested_at:
             run.status = "cancelled"
         else:
@@ -159,6 +267,7 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
         run = db.get(EvaluationRun, item.run_id)
         item_data = dict(item.content)
         config = dict(run.config)
+        attempt = item.attempts
         project_id, run_id = item.project_id, run.id
         if run.cancel_requested_at:
             item.status, item.finished_at = "cancelled", now
@@ -170,9 +279,38 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
         return {"failed": True}
     try:
         provider = config.get("provider", "mock")
-        if provider != "mock":
+        testpaid_enabled = os.environ.get("TRACEPILOT_TEST_PAID_PROVIDER") == "1"
+        if provider != "mock" and not (provider == "testpaid" and testpaid_enabled):
             raise ValueError("provider_not_configured")
+        experiment_id = config.get("experiment_id")
+        snapshot = []
+        if experiment_id:
+            with _sessions()() as db:
+                experiment = db.get(Experiment, uuid.UUID(experiment_id))
+                snapshot = (experiment.manifest or {}).get("pricing_snapshot", [])
+            ceiling = _worst_case(
+                snapshot, provider, config["model"], config["prompt_text"], config.get("params", {})
+            )
+            if not reserve_experiment_call(experiment_id, item_id, attempt, "primary", ceiling):
+                _skip_budget_item(uuid.UUID(item_id), run_id, owner)
+                return {"skipped": True, "skip_reason": "budget_exhausted"}
         with provider_slot(provider):
+            if (
+                testpaid_enabled
+                and provider == "testpaid"
+                and config["model"]
+                in {
+                    "testpaid-flaky-usage",
+                    "testpaid-flaky-no-usage",
+                }
+            ):
+                calls = _testpaid_attempts.get(item_id, 0)
+                _testpaid_attempts[item_id] = calls + 1
+                if calls == 0:
+                    error = ConnectionError("synthetic transient provider failure")
+                    if config["model"] == "testpaid-flaky-usage":
+                        error.usage = (100, 20)
+                    raise error
             output = PROVIDER_GENERATOR(
                 case,
                 config["prompt_text"],
@@ -180,12 +318,43 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
                 config.get("params", {}),
                 config.get("seed", 20261222),
             )
+        if testpaid_enabled and provider == "testpaid":
+            output = output.__class__(
+                **{
+                    **output.__dict__,
+                    "input_tokens": 100,
+                    "output_tokens": 20,
+                    "provider": "testpaid",
+                    "model": config["model"],
+                }
+            )
+        if experiment_id:
+            actual = _call_cost(
+                snapshot, provider, config["model"], output.input_tokens, output.output_tokens
+            )
+            settle_experiment_call(item_id, attempt, "primary", actual, billed=True)
         evaluator_specs = config.get("evaluators", [])
         judge_specs = config.get("judge_rubrics", [])
     except (TimeoutError, ConnectionError) as exc:
+        if config.get("experiment_id"):
+            usage = getattr(exc, "usage", None)
+            actual = (
+                _call_cost(snapshot, provider, config["model"], usage[0], usage[1])
+                if usage
+                else None
+            )
+            settle_experiment_call(item_id, attempt, "primary", actual, billed=bool(usage))
         _fail_item(uuid.UUID(item_id), type(exc).__name__, True)
         return {"retry": True}
     except Exception as exc:
+        if config.get("experiment_id"):
+            usage = getattr(exc, "usage", None)
+            actual = (
+                _call_cost(snapshot, provider, config["model"], usage[0], usage[1])
+                if usage
+                else None
+            )
+            settle_experiment_call(item_id, attempt, "primary", actual, billed=bool(usage))
         _fail_item(
             uuid.UUID(item_id),
             "provider_error"
@@ -224,6 +393,7 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
             return {"cancelled": True}
         try:
             rubric = get_rubric(spec["name"], spec.get("version", "1"))
+            # This in-process deterministic judge has no provider billing or token usage.
             scored = SimulatedJudge().score(rubric, case, output)
             results.append(
                 (
@@ -316,6 +486,17 @@ ON CONFLICT (result_key) DO NOTHING
         )
         _finish(db, run)
     return {"succeeded": True}
+
+
+def _skip_budget_item(item_id, run_id, owner):
+    with _sessions().begin() as db:
+        item, run = db.get(RunItem, item_id), db.get(EvaluationRun, run_id)
+        if item is None or item.lease_owner != owner:
+            return
+        item.status, item.error_type, item.error_category = "skipped", "budget_exhausted", None
+        item.skip_reason = "budget_exhausted"
+        item.finished_at, item.lease_owner, item.lease_expires_at = datetime.now(UTC), None, None
+        _finish(db, run)
 
 
 def _cancelled(run_id):
