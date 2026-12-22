@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from tracepilot_api.db import make_session_factory
 from tracepilot_api.models import ApiKey, Organization, Project, Trace
-from tracepilot_api.schemas import TraceIn
+from tracepilot_api.schemas import SpanIn, TraceIn
 from tracepilot_api.security import issue_key
 from tracepilot_api.services.ingest import ingest
 
@@ -29,7 +29,7 @@ def main(argv=None):
             org = Organization(name="Synthetic demo organization")
             db.add(org)
             db.flush()
-        projects = {}
+        projects: dict[str, Project] = {}
         for name in ("Synthetic demo", "Synthetic empty"):
             project = db.scalar(
                 select(Project).where(Project.name == name, Project.is_demo.is_(True))
@@ -73,8 +73,8 @@ def main(argv=None):
             failed = n % 11 == 0
             start = anchor if n < 30 else anchor - timedelta(minutes=n * 3)
             session = f"synthetic-session-{n // 5:02d}" if n % 7 else None
-            spans = [
-                dict(
+            spans: list[SpanIn] = [
+                SpanIn(
                     span_id=hashlib.sha256(f"span:root:{n}".encode()).hexdigest()[:16],
                     parent_span_id=None,
                     name="support.request",
@@ -84,10 +84,10 @@ def main(argv=None):
                     status="error" if failed else "ok",
                 )
             ]
-            root_id = spans[0]["span_id"]
+            root_id = spans[0].span_id
             lookup_id = hashlib.sha256(f"span:lookup:{n}".encode()).hexdigest()[:16]
             spans.append(
-                dict(
+                SpanIn(
                     span_id=lookup_id,
                     parent_span_id=root_id,
                     name="orders.lookup",
@@ -101,7 +101,7 @@ def main(argv=None):
             if not failed:
                 spans.extend(
                     [
-                        dict(
+                        SpanIn(
                             span_id=hashlib.sha256(f"span:kb:{n}".encode()).hexdigest()[:16],
                             parent_span_id=root_id,
                             name="kb.search",
@@ -110,7 +110,7 @@ def main(argv=None):
                             ended_at=start + timedelta(milliseconds=180),
                             status="ok",
                         ),
-                        dict(
+                        SpanIn(
                             span_id=hashlib.sha256(f"span:reply:{n}".encode()).hexdigest()[:16],
                             parent_span_id=root_id,
                             name="reply.generate",
@@ -167,11 +167,15 @@ def main(argv=None):
                     Dataset.project_id == demo_id, Dataset.name == "support-smoke-v1"
                 )
             )
+            if dataset is None:
+                raise RuntimeError("Synthetic support smoke dataset was not created.")
             snapshot = db.scalar(
                 select(DatasetSnapshot)
                 .where(DatasetSnapshot.dataset_id == dataset.id)
                 .order_by(DatasetSnapshot.version.desc())
             )
+            if snapshot is None:
+                raise RuntimeError("Synthetic support smoke snapshot was not created.")
             config_digest = hashlib.sha256(b"tracepilot-demo-evaluation-v1").hexdigest()
             run = db.scalar(
                 select(EvaluationRun).where(
@@ -284,12 +288,14 @@ def main(argv=None):
                         breach_count=2,
                     )
                 )
-    output = []
+    output: list[dict[str, str]] = []
     with factory.begin() as db:
         output = []
         if args.dev_keys_file:
             for name, project in projects.items():
                 project = db.get(Project, project_ids[name])
+                if project is None:
+                    raise RuntimeError(f"Synthetic project not found: {name}")
                 db.query(ApiKey).filter(
                     ApiKey.project_id == project.id,
                     ApiKey.name == "dev-proxy",

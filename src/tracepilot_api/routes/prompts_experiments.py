@@ -45,6 +45,29 @@ _PLACEHOLDER = re.compile(r"\{\{\s*([a-z_][a-z0-9_]{0,63})\s*\}\}")
 _REF = re.compile(r"^([a-z0-9][a-z0-9_.-]{0,63})(?:@([1-9][0-9]*)|:([a-z]+)|-v([1-9][0-9]*))?$")
 
 
+def _required_project(db: Session, project_id: uuid.UUID | None) -> Project:
+    if project_id is None:
+        raise ApiError(404, "not_found", "Project not found.")
+    project = db.get(Project, project_id)
+    if project is None:
+        raise ApiError(404, "not_found", "Project not found.")
+    return project
+
+
+def _required_version(db: Session, version_id: uuid.UUID) -> PromptVersion:
+    version = db.get(PromptVersion, version_id)
+    if version is None:
+        raise ApiError(404, "not_found", "Prompt version not found.")
+    return version
+
+
+def _required_run(db: Session, run_id: uuid.UUID) -> EvaluationRun:
+    run = db.get(EvaluationRun, run_id)
+    if run is None:
+        raise ApiError(404, "not_found", "Evaluation run not found.")
+    return run
+
+
 def render_prompt(text: str, variables: list[str], values: dict) -> str:
     """Substitute declared placeholders literally; never interpret input as code."""
     missing = sorted(set(variables) - values.keys())
@@ -223,7 +246,7 @@ def _prompt_summary(db, row):
         "name": row.name,
         "description": row.description,
         "latest_version": versions[-1].version if versions else None,
-        "labels": {x.label: db.get(PromptVersion, x.version_id).version for x in labels},
+        "labels": {x.label: _required_version(db, x.version_id).version for x in labels},
         "created_at": row.created_at,
     }
 
@@ -234,7 +257,7 @@ def create_prompt(
     principal: Principal = Depends(require("prompts:manage")),
     db: Session = Depends(get_db),
 ):
-    project = db.get(Project, principal.project_id)
+    project = _required_project(db, principal.project_id)
     prompt = Prompt(project_id=project.id, name=body.name, description=body.description)
     db.add(prompt)
     db.flush()
@@ -390,8 +413,8 @@ def move_label(
                 updated_by=principal.user.id if principal.user else None,
             )
         )
-    project = db.get(Project, prompt.project_id)
-    old_version = db.get(PromptVersion, old.version_id).version if old else None
+    project = _required_project(db, prompt.project_id)
+    old_version = _required_version(db, old.version_id).version if old else None
     _audit(
         db,
         project,
@@ -435,7 +458,7 @@ def rollback_label(
     current.version_id = target
     current.updated_at = datetime.now(UTC)
     current.updated_by = principal.user.id if principal.user else None
-    project = db.get(Project, prompt.project_id)
+    project = _required_project(db, prompt.project_id)
     _audit(
         db,
         project,
@@ -445,13 +468,13 @@ def rollback_label(
         str(prompt.id),
         {
             "label": label,
-            "from_version": db.get(PromptVersion, history[0].to_version_id).version,
-            "to_version": db.get(PromptVersion, target).version,
+            "from_version": _required_version(db, history[0].to_version_id).version,
+            "to_version": _required_version(db, target).version,
             "rollback": True,
         },
     )
     db.commit()
-    return {"name": name, "label": label, "version": db.get(PromptVersion, target).version}
+    return {"name": name, "label": label, "version": _required_version(db, target).version}
 
 
 @router.get("/prompts/{name}/labels/{label}/history", operation_id="prompt_label_history")
@@ -470,10 +493,10 @@ def label_history(
     return {
         "items": [
             {
-                "from_version": db.get(PromptVersion, x.from_version_id).version
+                "from_version": _required_version(db, x.from_version_id).version
                 if x.from_version_id
                 else None,
-                "to_version": db.get(PromptVersion, x.to_version_id).version,
+                "to_version": _required_version(db, x.to_version_id).version,
                 "created_at": x.created_at,
             }
             for x in rows
@@ -836,7 +859,7 @@ def _experiment_out(db, exp, include_manifest=True):
     status = _out_status(arms, db)
     progress = []
     for arm in arms:
-        run = db.get(EvaluationRun, arm.run_id)
+        run = _required_run(db, arm.run_id)
         progress.append(
             {
                 "arm": arm.arm,
@@ -954,7 +977,7 @@ def compare_experiment(
     outputs = []
     raw = []
     for arm in selected:
-        run = db.get(EvaluationRun, arm.run_id)
+        run = _required_run(db, arm.run_id)
         items = db.scalars(
             select(RunItem).where(RunItem.run_id == run.id).order_by(RunItem.position)
         ).all()
@@ -1055,7 +1078,7 @@ def compare_experiment(
     }
     missing = []
     for a, o in zip(selected, outputs, strict=True):
-        if db.get(EvaluationRun, a.run_id).status not in {"succeeded", "failed", "cancelled"}:
+        if _required_run(db, a.run_id).status not in {"succeeded", "failed", "cancelled"}:
             missing.append(f"arm {a.arm} is not finished")
         if o["metrics"]["scored"] == 0:
             missing.append(f"arm {a.arm} has no scored cases")
@@ -1104,7 +1127,7 @@ def cancel_experiment(
 ):
     exp = _exp(db, principal.project_id, experiment_id)
     for arm in _arms(db, exp):
-        run = db.get(EvaluationRun, arm.run_id)
+        run = _required_run(db, arm.run_id)
         if run.status not in {"succeeded", "failed", "cancelled"}:
             run.cancel_requested_at = datetime.now(UTC)
             db.query(RunItem).filter(RunItem.run_id == run.id, RunItem.status == "queued").update(

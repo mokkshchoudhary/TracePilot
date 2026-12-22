@@ -7,6 +7,7 @@ import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Depends, Request
@@ -96,6 +97,15 @@ def _snapshot_key(settings) -> bytes | None:
     return value if len(value) == 32 else None
 
 
+def _required_project(db: Session, project_id: uuid.UUID | None) -> Project:
+    if project_id is None:
+        raise ApiError(404, "not_found", "Project not found.")
+    project = db.get(Project, project_id)
+    if project is None:
+        raise ApiError(404, "not_found", "Project not found.")
+    return project
+
+
 def _luhn(value: str) -> bool:
     digits = [int(c) for c in value if c.isdigit()]
     if not 13 <= len(digits) <= 19:
@@ -126,12 +136,12 @@ def _redact(value, fields: set[str], path=""):
                 redactions.extend(found)
         return clean, redactions
     if isinstance(value, list):
-        clean = []
+        clean_list = []
         for index, item in enumerate(value):
             result, found = _redact(item, fields, f"{path}{index}.")
-            clean.append(result)
+            clean_list.append(result)
             redactions.extend(found)
-        return clean, redactions
+        return clean_list, redactions
     if isinstance(value, str):
         if (
             _BEARER.search(value)
@@ -208,7 +218,7 @@ def put_snapshot_policy(
         [x.lower() for x in body.redact_fields],
     )
     row.updated_at = datetime.now(UTC)
-    project = db.get(Project, project_id)
+    project = _required_project(db, project_id)
     _audit(
         db,
         project,
@@ -265,7 +275,7 @@ def put_retention(
     for field, value in body.model_dump().items():
         setattr(row, field, value)
     row.updated_at = datetime.now(UTC)
-    project = db.get(Project, project_id)
+    project = _required_project(db, project_id)
     _audit(db, project, principal, "retention.updated", "retention", str(project_id))
     db.commit()
     return body.model_dump()
@@ -409,8 +419,8 @@ def create_replay(
     if body.source not in {"synthetic", "case", "snapshot"}:
         raise ApiError(422, "invalid_source", "Replay source is invalid.")
     source_id = None
-    tool_responses = body.mock_responses
-    expected_tools = []
+    tool_responses: Any = body.mock_responses
+    expected_tools: Any = []
     if body.source == "case":
         case = (
             db.scalar(
@@ -493,8 +503,8 @@ def create_replay(
             "expected_tools": [],
             "metadata": {},
         }
-    case, errors = validate_case(raw_case)
-    if case is None:
+    evaluation_case, errors = validate_case(raw_case)
+    if evaluation_case is None:
         raise ApiError(422, "invalid_replay_case", "; ".join(errors))
     sandbox = ReplayToolSandbox(tool_responses, expected_tools)
     candidate = body.candidate
@@ -519,7 +529,7 @@ def create_replay(
     )
     try:
         output = get_provider("mock").generate(
-            case,
+            evaluation_case,
             str(candidate.get("prompt", candidate.get("prompt_ref", ""))),
             model,
             candidate.get("params", {}),
@@ -535,13 +545,16 @@ def create_replay(
     except Exception:
         output, calls = None, []
     score_result = (
-        get_evaluator("task_completion").evaluate(case, output) if output is not None else None
+        get_evaluator("task_completion").evaluate(evaluation_case, output)
+        if output is not None
+        else None
     )
     score = score_result.score if score_result else None
     price = db.scalar(
         select(ModelPrice)
         .where(
-            ModelPrice.organization_id == db.get(Project, principal.project_id).organization_id,
+            ModelPrice.organization_id
+            == _required_project(db, principal.project_id).organization_id,
             ModelPrice.provider == "mock",
             ModelPrice.model == model,
             ModelPrice.effective_from <= datetime.now(UTC),
@@ -643,7 +656,7 @@ def create_replay(
         status=trace.status,
     )
     db.add(record)
-    project = db.get(Project, principal.project_id)
+    project = _required_project(db, principal.project_id)
     _audit(
         db, project, principal, "replay.created", "replay", str(record.id), {"source": body.source}
     )

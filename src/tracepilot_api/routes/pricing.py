@@ -68,6 +68,8 @@ def create_price(
     project_id = principal.project_id
     if project_id is None or principal.kind != "session":
         raise ApiError(403, "forbidden", "Only an organization owner can manage prices.")
+    if principal.user is None:
+        raise ApiError(401, "unauthorized", "An account session is required.")
     organization_id = _project_org(db, project_id)
     _org_permission(db, principal, organization_id, "pricing:manage")
     row = ModelPrice(
@@ -113,6 +115,8 @@ def close_price(
 ):
     if principal.kind != "session" or principal.project_id is None:
         raise ApiError(403, "forbidden", "Only an organization owner can manage prices.")
+    if principal.user is None:
+        raise ApiError(401, "unauthorized", "An account session is required.")
     organization_id = _project_org(db, principal.project_id)
     _org_permission(db, principal, organization_id, "pricing:manage")
     row = db.get(ModelPrice, price_id)

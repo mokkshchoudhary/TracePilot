@@ -85,6 +85,8 @@ def _viewer(principal: Principal, db: Session) -> bool:
         return False
     if principal.project_id is None:
         return False
+    if principal.user is None:
+        return False
     project = db.get(Project, principal.project_id)
     membership = (
         db.get(Membership, (project.organization_id, principal.user.id)) if project else None
@@ -345,7 +347,8 @@ def list_items(
         query = query.where(
             RunItem.id.in_(
                 select(RunResult.run_item_id).where(
-                    RunResult.passed == passed, RunResult.name == evaluator if evaluator else True
+                    RunResult.passed == passed,
+                    *([RunResult.name == evaluator] if evaluator else []),
                 )
             )
         )
@@ -575,7 +578,7 @@ def agreement(
             )
             .order_by(HumanLabel.run_result_id, HumanLabel.reviewer_user_id)
         ).all()
-        by_item = {}
+        by_item: dict[uuid.UUID, list[float | bool | None]] = {}
         for item_id, score, passed_value in rows:
             by_item.setdefault(item_id, []).append(score if score is not None else passed_value)
         pairs = [(vals[0], vals[1]) for vals in by_item.values() if len(vals) >= 2]

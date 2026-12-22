@@ -47,11 +47,15 @@ def delete_expired(
         ).all()
         if trace_ids:
             counts["traces"] += (
-                db.execute(
-                    delete(Trace).where(
-                        Trace.project_id == project.id, Trace.trace_id.in_(trace_ids)
-                    )
-                ).rowcount
+                getattr(
+                    db.execute(
+                        delete(Trace).where(
+                            Trace.project_id == project.id, Trace.trace_id.in_(trace_ids)
+                        )
+                    ),
+                    "rowcount",
+                    0,
+                )
                 or 0
             )
         snapshot_ids = db.scalars(
@@ -68,7 +72,11 @@ def delete_expired(
         ).all()
         if snapshot_ids:
             counts["snapshots"] += (
-                db.execute(delete(TraceSnapshot).where(TraceSnapshot.id.in_(snapshot_ids))).rowcount
+                getattr(
+                    db.execute(delete(TraceSnapshot).where(TraceSnapshot.id.in_(snapshot_ids))),
+                    "rowcount",
+                    0,
+                )
                 or 0
             )
         old_runs = select(EvaluationRun.id).where(
@@ -85,7 +93,12 @@ def delete_expired(
         ).all()
         if result_ids:
             counts["run_results"] += (
-                db.execute(delete(RunResult).where(RunResult.id.in_(result_ids))).rowcount or 0
+                getattr(
+                    db.execute(delete(RunResult).where(RunResult.id.in_(result_ids))),
+                    "rowcount",
+                    0,
+                )
+                or 0
             )
         # The maintenance audit event itself is retained for this execution.
         audit_ids = db.scalars(
@@ -99,7 +112,12 @@ def delete_expired(
         ).all()
         if audit_ids:
             counts["audit_events"] += (
-                db.execute(delete(AuditEvent).where(AuditEvent.id.in_(audit_ids))).rowcount or 0
+                getattr(
+                    db.execute(delete(AuditEvent).where(AuditEvent.id.in_(audit_ids))),
+                    "rowcount",
+                    0,
+                )
+                or 0
             )
         record_audit(
             db,

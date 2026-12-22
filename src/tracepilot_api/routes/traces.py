@@ -332,7 +332,7 @@ def list_sessions(
         query = query.where(Trace.started_at >= start_from)
     if start_to:
         query = query.where(Trace.started_at < start_to)
-    ids = set(db.scalars(query.distinct()))
+    ids = {sid for sid in db.scalars(query.distinct()) if sid is not None}
     summaries = [(_session_data(db, project_id, sid)) for sid in ids]
     summaries = [s for s in summaries if s]
     summaries.sort(key=lambda s: (s.last_ended_at, s.session_id), reverse=True)
@@ -375,6 +375,8 @@ def get_project(
     _permission=Depends(require("project:read")),  # noqa: B008
 ):
     project = db.get(Project, project_id)
+    if project is None:
+        raise ApiError(404, "not_found", "Project not found.")
     environments = sorted(
         set(db.scalars(select(Trace.environment).where(Trace.project_id == project_id)))
     )

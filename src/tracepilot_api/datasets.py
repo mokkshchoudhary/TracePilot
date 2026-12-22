@@ -80,24 +80,23 @@ def load_synthetic(
                 if old is None:
                     db.add(candidate)
                     changed = True
-                elif (
-                    validate_case(_case_dict(old))[0].to_dict()
-                    if validate_case(_case_dict(old))[0]
-                    else {}
-                ) != case.to_dict():
-                    for field in (
-                        "task",
-                        "input",
-                        "reference_answer",
-                        "expected_tools",
-                        "documents",
-                        "tags",
-                        "source_trace_id",
-                        "expected_label",
-                        "metadata_json",
-                    ):
-                        setattr(old, field, getattr(candidate, field))
-                    changed = True
+                else:
+                    validated, _ = validate_case(_case_dict(old))
+                    normalized = validated.to_dict() if validated is not None else {}
+                    if normalized != case.to_dict():
+                        for field in (
+                            "task",
+                            "input",
+                            "reference_answer",
+                            "expected_tools",
+                            "documents",
+                            "tags",
+                            "source_trace_id",
+                            "expected_label",
+                            "metadata_json",
+                        ):
+                            setattr(old, field, getattr(candidate, field))
+                        changed = True
             output[name] = len(cases)
             has_snapshot = db.scalar(
                 select(DatasetSnapshot.id).where(DatasetSnapshot.dataset_id == dataset.id).limit(1)
@@ -124,6 +123,8 @@ def main(argv=None):
                         Dataset.project_id == args.project_id, Dataset.name == name
                     )
                 )
+                if dataset is None:
+                    raise ValueError(f"Synthetic dataset not found: {name}")
                 _create_snapshot(db, dataset, Principal(kind="loader"))
     print(
         "Loaded synthetic datasets: " + ", ".join(f"{key}={count}" for key, count in result.items())

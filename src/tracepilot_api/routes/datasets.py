@@ -39,6 +39,12 @@ from tracepilot_eval.judge import RUBRICS
 router = APIRouter(prefix="/v1", tags=["datasets"])
 
 
+def _principal_project(principal: Principal) -> uuid.UUID:
+    if principal.project_id is None:
+        raise ApiError(404, "not_found", "Project not found.")
+    return principal.project_id
+
+
 class InputModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -305,7 +311,7 @@ def create_dataset(
     principal: Principal = Depends(require("datasets:manage")),
     db: Session = Depends(get_db),
 ):
-    project = _project(db, principal.project_id)
+    project = _project(db, _principal_project(principal))
     row = Dataset(
         project_id=project.id,
         name=payload.name,
@@ -372,7 +378,7 @@ def update_dataset(
     principal: Principal = Depends(require("datasets:manage")),
     db: Session = Depends(get_db),
 ):
-    project = _project(db, principal.project_id)
+    project = _project(db, _principal_project(principal))
     row = _dataset(db, project.id, dataset_id)
     data = payload.model_dump(exclude_unset=True)
     if any(data[field] is None for field in ("name", "archived") if field in data):
@@ -404,7 +410,7 @@ def archive_dataset(
     principal: Principal = Depends(require("datasets:manage")),
     db: Session = Depends(get_db),
 ):
-    project = _project(db, principal.project_id)
+    project = _project(db, _principal_project(principal))
     row = _dataset(db, project.id, dataset_id)
     if row.archived_at is None:
         row.archived_at = datetime.now(UTC)
@@ -464,7 +470,7 @@ def create_case(
     principal: Principal = Depends(require("datasets:manage")),
     db: Session = Depends(get_db),
 ):
-    project = _project(db, principal.project_id)
+    project = _project(db, _principal_project(principal))
     dataset = _dataset(db, project.id, dataset_id, lock=True)
     source_id = payload.get("source_trace_id")
     case = _validated(payload, source_id)
@@ -529,7 +535,7 @@ def update_case(
     principal: Principal = Depends(require("datasets:manage")),
     db: Session = Depends(get_db),
 ):
-    project = _project(db, principal.project_id)
+    project = _project(db, _principal_project(principal))
     dataset = _dataset(db, project.id, dataset_id, lock=True)
     row = db.scalar(
         select(DatasetCase).where(
@@ -575,10 +581,10 @@ def delete_case(
     principal: Principal = Depends(require("datasets:manage")),
     db: Session = Depends(get_db),
 ):
-    dataset = _dataset(db, principal.project_id, dataset_id)
+    dataset = _dataset(db, _principal_project(principal), dataset_id)
     row = db.scalar(
         select(DatasetCase).where(
-            DatasetCase.project_id == principal.project_id,
+            DatasetCase.project_id == _principal_project(principal),
             DatasetCase.dataset_id == dataset.id,
             DatasetCase.id == case_id,
         )
@@ -600,7 +606,7 @@ async def import_cases(
     principal: Principal = Depends(require("datasets:manage")),
     db: Session = Depends(get_db),
 ):
-    project = _project(db, principal.project_id)
+    project = _project(db, _principal_project(principal))
     dataset = _dataset(db, project.id, dataset_id, lock=True)
     if (
         request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -635,7 +641,7 @@ async def import_cases(
             continue
         if isinstance(external_id, str):
             source_lines.setdefault(external_id, []).append(line_number)
-    existing = {
+    existing: dict[str, DatasetCase | None] = {
         row.external_id: row
         for row in db.scalars(select(DatasetCase).where(DatasetCase.dataset_id == dataset.id))
     }
@@ -697,6 +703,8 @@ async def import_cases(
                 db.add(_new_case(db, project.id, dataset.id, case))
                 imported += 1
             else:
+                if current is None:
+                    raise RuntimeError("Replacement case disappeared during import.")
                 replacement = _new_case(db, project.id, dataset.id, case)
                 for field in (
                     "external_id",
@@ -775,7 +783,7 @@ def create_snapshot(
     principal: Principal = Depends(require("datasets:manage")),
     db: Session = Depends(get_db),
 ):
-    project = _project(db, principal.project_id)
+    project = _project(db, _principal_project(principal))
     dataset = _dataset(db, project.id, dataset_id)
     row = _create_snapshot(db, dataset, principal, payload.note)
     _audit(
@@ -895,12 +903,12 @@ def trace_case_template(
     principal: Principal = Depends(require_dataset_read),
     db: Session = Depends(get_db),
 ):
-    trace = db.get(Trace, (principal.project_id, trace_id))
+    trace = db.get(Trace, (_principal_project(principal), trace_id))
     if trace is None:
         raise ApiError(404, "not_found", "Trace not found.")
     spans = db.scalars(
         select(Span)
-        .where(Span.project_id == principal.project_id, Span.trace_id == trace_id)
+        .where(Span.project_id == _principal_project(principal), Span.trace_id == trace_id)
         .order_by(Span.started_at, Span.span_id)
     ).all()
     safe_spans = [

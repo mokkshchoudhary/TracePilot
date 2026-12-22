@@ -6,11 +6,12 @@ import time
 import uuid
 import zlib
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from fastapi import APIRouter, Depends, Request
 from google.protobuf.message import DecodeError
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -261,7 +262,7 @@ def _store_incomplete(
     session_id = next((item.get("session_id") for item in items if item.get("session_id")), None)
     trace_payload = TraceIn(
         trace_id=trace_id,
-        environment=env,
+        environment=cast(str, env),
         service=service,
         session_id=session_id,
         spans=[
@@ -354,7 +355,7 @@ def finalize_staged(
             )
             _store_incomplete(db, pid, tid, items, reason)
         db.execute(
-            OtlpStagedSpan.__table__.delete().where(
+            delete(OtlpStagedSpan).where(
                 OtlpStagedSpan.project_id == pid, OtlpStagedSpan.trace_id == tid
             )
         )
@@ -480,7 +481,7 @@ async def create_otlp_traces(
                     )
                     .on_conflict_do_nothing(index_elements=["project_id", "trace_id", "span_id"])
                 )
-                inserted = db.execute(stmt).rowcount
+                inserted = getattr(db.execute(stmt), "rowcount", 0)
                 db.commit()
                 if not inserted:
                     continue

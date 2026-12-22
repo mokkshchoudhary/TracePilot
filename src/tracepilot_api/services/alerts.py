@@ -244,4 +244,4 @@ def prune_evaluations(db: Session, now: datetime) -> int:
         text("DELETE FROM alert_evaluations WHERE evaluated_at < :cutoff"),
         {"cutoff": now - timedelta(days=30)},
     )
-    return result.rowcount or 0
+    return getattr(result, "rowcount", 0) or 0

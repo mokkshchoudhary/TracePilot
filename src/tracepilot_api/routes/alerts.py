@@ -256,6 +256,8 @@ def create_rule(
     db: Session = Depends(get_db),
 ):
     payload.checked()
+    if principal.user is None:
+        raise ApiError(401, "unauthorized", "An account session is required.")
     item = AlertRule(
         project_id=principal.project_id, created_by=principal.user.id, **payload.model_dump()
     )
@@ -461,6 +463,8 @@ def acknowledge(
     if item.status != "acknowledged":
         item.status = "acknowledged"
         item.acknowledged_at = datetime.now(UTC)
+        if principal.user is None:
+            raise ApiError(401, "unauthorized", "An account session is required.")
         item.acknowledged_by = principal.user.id
     _audit(db, principal.project_id, principal, "incident.acknowledged", "incident", item.id)
     db.commit()

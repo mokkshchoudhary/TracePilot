@@ -63,11 +63,17 @@ def _time(value):
 
 
 def canonical_digest(payload: TraceIn) -> str:
-    data = {"trace_id": payload.trace_id, "environment": payload.environment, "spans": []}
+    data: dict[str, object] = {
+        "trace_id": payload.trace_id,
+        "environment": payload.environment,
+        "spans": [],
+    }
     if payload.session_id is not None:
         data["session_id"] = payload.session_id
     if payload.service is not None:
         data["service"] = payload.service
+    span_data: list[dict[str, object]] = []
+    data["spans"] = span_data
     for s in sorted(payload.spans, key=lambda x: x.span_id):
         item = {
             "span_id": s.span_id,
@@ -86,7 +92,7 @@ def canonical_digest(payload: TraceIn) -> str:
             value = getattr(s, field)
             if value is not None:
                 item[field] = value
-        data["spans"].append(item)
+        span_data.append(item)
     return hashlib.sha256(
         json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

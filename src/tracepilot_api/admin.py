@@ -88,8 +88,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"{item.id} {item.created_at.isoformat()} revoked={item.revoked_at is not None}"
                 )
         else:
-            for item in db.scalars(select(Project).order_by(Project.created_at)):
-                print(f"{item.id} {item.name} {item.created_at.isoformat()}")
+            for project in db.scalars(select(Project).order_by(Project.created_at)):
+                print(f"{project.id} {project.name} {project.created_at.isoformat()}")
     return 0
 
 

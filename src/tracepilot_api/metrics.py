@@ -2,6 +2,7 @@
 
 import logging
 import time
+from typing import Any, cast
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from prometheus_client.core import GaugeMetricFamily
@@ -89,7 +90,7 @@ def scrape(db_factory, settings):
                 finally:
                     probe.close()
                 WORKER_UP.set(1 if replies else 0)
-                scrape._ping_at = now
+                cast(Any, scrape)._ping_at = now
             client.close()
         except Exception:
             log.debug("Could not refresh Redis scrape metrics")

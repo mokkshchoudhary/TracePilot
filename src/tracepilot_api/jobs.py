@@ -32,7 +32,7 @@ from tracepilot_eval.providers.mock import generate
 
 _factory = None
 PROVIDER_GENERATOR = generate
-_testpaid_attempts = {}
+_testpaid_attempts: dict[str, int] = {}
 
 
 def _sessions():
@@ -309,7 +309,7 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
                 if calls == 0:
                     error = ConnectionError("synthetic transient provider failure")
                     if config["model"] == "testpaid-flaky-usage":
-                        error.usage = (100, 20)
+                        error.__dict__["usage"] = (100, 20)
                     raise error
             output = PROVIDER_GENERATOR(
                 case,
@@ -363,7 +363,20 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
             False,
         )
         return {"failed": True}
-    results = []
+    results: list[
+        tuple[
+            str,
+            str,
+            str,
+            float | None,
+            bool | None,
+            bool,
+            str | None,
+            str | None,
+            bool,
+            str | None,
+        ]
+    ] = []
     for spec in evaluator_specs:
         if _cancelled(run_id):
             _cancel_item(uuid.UUID(item_id))
@@ -563,7 +576,7 @@ def main(argv=None):
             .where(DatasetSnapshot.project_id == args.project_id)
             .order_by(DatasetSnapshot.created_at.desc())
         ).all()
-        selected = {}
+        selected: dict[str, DatasetSnapshot] = {}
         for dataset_name, snapshot in snapshots:
             selected.setdefault(dataset_name, snapshot)
     failures = 0

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -242,7 +243,7 @@ def models(
         ),
         p,
     ).all()
-    grouped = {}
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
     for provider, model, currency, amount, priced, unpriced in cost_rows:
         key = (provider or "unknown", model or "unknown")
         item = grouped.setdefault(
@@ -321,7 +322,7 @@ def costs(
         .mappings()
         .all()
     )
-    result = {}
+    result: dict[str, dict[str, Any]] = {}
     filter_field = {
         "model": "model",
         "service": "service",

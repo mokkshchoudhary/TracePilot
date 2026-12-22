@@ -3,9 +3,9 @@
 import hashlib
 import secrets
 import uuid
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol, cast
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -62,6 +62,12 @@ class Principal:
     session: AuthSession | None = None
     project_id: uuid.UUID | None = None
     role: str | None = None
+
+
+class PermissionDependency(Protocol):
+    permission: str
+
+    def __call__(self, *args: object, **kwargs: object) -> Principal: ...
 
 
 def resolve_principal(
@@ -134,7 +140,7 @@ def optional_principal(
     return resolve_principal(request, None, db)
 
 
-def require(permission: str) -> Callable:
+def require(permission: str) -> PermissionDependency:
     if permission not in ROLE_PERMISSIONS:
         raise ValueError(f"Unknown permission: {permission}")
 
@@ -143,6 +149,8 @@ def require(permission: str) -> Callable:
         principal: Principal = Depends(resolve_principal),  # noqa: B008
     ) -> Principal:
         if principal.kind == "key":
+            if principal.key is None:
+                raise ApiError(401, "unauthorized", "A valid credential is required.")
             required_scope = KEY_SCOPES.get(permission)
             if (
                 principal.project_id is None
@@ -186,29 +194,37 @@ def require(permission: str) -> Callable:
             if origin and origin not in settings.origin_set:
                 raise ApiError(403, "origin_not_allowed", "Request origin is not allowed.")
             csrf = request.headers.get("X-CSRF-Token")
-            if not csrf or digest(csrf) != principal.session.csrf_digest:
+            if (
+                not csrf
+                or principal.session is None
+                or digest(csrf) != principal.session.csrf_digest
+            ):
                 raise ApiError(403, "csrf_failed", "A valid CSRF token is required.")
         return principal
 
     dependency.__name__ = f"require_{permission.replace(':', '_').replace('-', '_')}"
-    dependency.permission = permission
-    return dependency
+    cast(Any, dependency).permission = permission
+    return cast(PermissionDependency, dependency)
 
 
 def require_project(
     principal: Principal = Depends(require("traces:read")),  # noqa: B008
 ) -> uuid.UUID:
+    if principal.project_id is None:
+        raise ApiError(404, "not_found", "Project not found.")
     return principal.project_id
 
 
 def require_project_write(
     principal: Principal = Depends(require("traces:write")),  # noqa: B008
 ) -> uuid.UUID:
+    if principal.project_id is None:
+        raise ApiError(404, "not_found", "Project not found.")
     return principal.project_id
 
 
-require_project.permission = "traces:read"
-require_project_write.permission = "traces:write"
+cast(Any, require_project).permission = "traces:read"
+cast(Any, require_project_write).permission = "traces:write"
 
 
 def require_dataset_read(
@@ -218,6 +234,8 @@ def require_dataset_read(
     if principal.project_id is None:
         raise ApiError(404, "not_found", "Project not found.")
     if principal.kind == "key":
+        if principal.key is None:
+            raise ApiError(401, "unauthorized", "A valid credential is required.")
         scopes = principal.key.scopes or []
         if not {"traces:read", "evaluations:run"}.intersection(scopes):
             raise ApiError(
@@ -228,13 +246,15 @@ def require_dataset_read(
     return principal
 
 
-require_dataset_read.permission = "project:read"
+cast(Any, require_dataset_read).permission = "project:read"
 
 
 def require_dataset_project(
     principal: Principal = Depends(require_dataset_read),  # noqa: B008
 ) -> uuid.UUID:
+    if principal.project_id is None:
+        raise ApiError(404, "not_found", "Project not found.")
     return principal.project_id
 
 
-require_dataset_project.permission = "project:read"
+cast(Any, require_dataset_project).permission = "project:read"

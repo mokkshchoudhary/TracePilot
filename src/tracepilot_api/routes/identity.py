@@ -4,6 +4,7 @@ import hashlib
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal, TypedDict
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from tracepilot_api.auth_schemas import (
     AuditList,
+    AuditOut,
     AuthStatusOut,
     InvitationAcceptIn,
     InvitationCreated,
@@ -65,6 +67,24 @@ DUMMY_HASH = hasher.hash("TracePilot constant-work dummy password")
 ROLES = {"owner", "developer", "viewer"}
 
 
+class SessionCookieOptions(TypedDict):
+    path: str
+    secure: bool
+    samesite: Literal["lax", "strict", "none"]
+
+
+def _session_user(principal: Principal) -> User:
+    if principal.user is None:
+        raise ApiError(401, "unauthorized", "An account session is required.")
+    return principal.user
+
+
+def _session_row(principal: Principal) -> AuthSession:
+    if principal.session is None:
+        raise ApiError(401, "unauthorized", "An account session is required.")
+    return principal.session
+
+
 def _user(user: User) -> UserOut:
     return UserOut(id=user.id, email=user.email, display_name=user.display_name)
 
@@ -98,7 +118,7 @@ def _login(
     )
     db.add(row)
     db.commit()
-    common = {"path": "/", "secure": _secure(request), "samesite": "lax"}
+    common: SessionCookieOptions = {"path": "/", "secure": _secure(request), "samesite": "lax"}
     response.set_cookie("tp_session", raw, httponly=True, **common)
     response.set_cookie(
         "tp_csrf", csrf, httponly=False, samesite="strict", path="/", secure=_secure(request)
@@ -111,7 +131,8 @@ def _org_role(db: Session, principal: Principal, organization_id: uuid.UUID) -> 
         raise ApiError(403, "forbidden", "This operation requires an account session.")
     role = db.scalar(
         select(Membership.role).where(
-            Membership.organization_id == organization_id, Membership.user_id == principal.user.id
+            Membership.organization_id == organization_id,
+            Membership.user_id == _session_user(principal).id,
         )
     )
     if role is None:
@@ -319,11 +340,11 @@ def me(
     rows = db.execute(
         select(Membership, Organization)
         .join(Organization)
-        .where(Membership.user_id == principal.user.id)
+        .where(Membership.user_id == _session_user(principal).id)
     ).all()
     csrf = request.cookies.get("tp_csrf", "") if request else ""
     return MeOut(
-        **_user(principal.user).model_dump(),
+        **_user(_session_user(principal)).model_dump(),
         csrf_token=csrf,
         memberships=[
             MembershipOut(organization_id=m.organization_id, organization_name=o.name, role=m.role)
@@ -344,7 +365,7 @@ def organizations(
     rows = db.execute(
         select(Organization, Membership.role)
         .join(Membership)
-        .where(Membership.user_id == principal.user.id)
+        .where(Membership.user_id == _session_user(principal).id)
         .order_by(Organization.created_at)
     ).all()
     return [
@@ -364,11 +385,11 @@ def create_organization(
     org = Organization(name=payload.name)
     db.add(org)
     db.flush()
-    db.add(Membership(organization_id=org.id, user_id=principal.user.id, role="owner"))
+    db.add(Membership(organization_id=org.id, user_id=_session_user(principal).id, role="owner"))
     record_audit(
         db,
         organization_id=org.id,
-        actor_user_id=principal.user.id,
+        actor_user_id=_session_user(principal).id,
         action="organization.created",
         target_type="organization",
         target_id=str(org.id),
@@ -432,10 +453,12 @@ def update_member(
             raise ApiError(409, "last_owner", "The last organization owner cannot be demoted.")
     row.role = payload.role
     user = db.get(User, user_id)
+    if user is None:
+        raise ApiError(404, "not_found", "Member not found.")
     record_audit(
         db,
         organization_id=organization_id,
-        actor_user_id=principal.user.id,
+        actor_user_id=_session_user(principal).id,
         action="membership.role_changed",
         target_type="membership",
         target_id=str(user_id),
@@ -478,7 +501,7 @@ def remove_member(
     record_audit(
         db,
         organization_id=organization_id,
-        actor_user_id=principal.user.id,
+        actor_user_id=_session_user(principal).id,
         action="membership.removed",
         target_type="membership",
         target_id=str(user_id),
@@ -498,10 +521,10 @@ def list_projects(
         rows = db.scalars(
             select(Project)
             .join(Membership, Membership.organization_id == Project.organization_id)
-            .where(Membership.user_id == principal.user.id)
+            .where(Membership.user_id == _session_user(principal).id)
             .order_by(Project.created_at)
         ).all()
-        if principal.session and principal.session.is_demo:
+        if principal.session is not None and principal.session.is_demo:
             rows = [project for project in rows if project.is_demo]
     return [
         ProjectIdentityOut(
@@ -529,7 +552,7 @@ def create_project(
         db,
         organization_id=payload.organization_id,
         project_id=project.id,
-        actor_user_id=principal.user.id,
+        actor_user_id=_session_user(principal).id,
         action="project.created",
         target_type="project",
         target_id=str(project.id),
@@ -580,14 +603,14 @@ def create_key(
         name=payload.name,
         scopes=payload.scopes,
         key_digest=secret_digest,
-        created_by=principal.user.id,
+        created_by=_session_user(principal).id,
     )
     db.add(item)
     record_audit(
         db,
         organization_id=project.organization_id,
         project_id=project_id,
-        actor_user_id=principal.user.id,
+        actor_user_id=_session_user(principal).id,
         action="key.created",
         target_type="api_key",
         target_id=str(item.id),
@@ -632,7 +655,7 @@ def rotate_key(
         name=old.name,
         scopes=old.scopes,
         key_digest=secret_digest,
-        created_by=principal.user.id,
+        created_by=_session_user(principal).id,
         rotated_from_id=old.id,
     )
     db.add(new)
@@ -640,7 +663,7 @@ def rotate_key(
         db,
         organization_id=project.organization_id,
         project_id=project_id,
-        actor_user_id=principal.user.id,
+        actor_user_id=_session_user(principal).id,
         action="key.rotated",
         target_type="api_key",
         target_id=str(old.id),
@@ -680,7 +703,7 @@ def revoke_key(
         db,
         organization_id=project.organization_id,
         project_id=project_id,
-        actor_user_id=principal.user.id,
+        actor_user_id=_session_user(principal).id,
         action="key.revoked",
         target_type="api_key",
         target_id=str(item.id),
@@ -725,18 +748,18 @@ def audit(
     rows = rows[:limit]
     return AuditList(
         items=[
-            {
-                "id": x.id,
-                "organization_id": x.organization_id,
-                "project_id": x.project_id,
-                "actor_user_id": x.actor_user_id,
-                "actor_key_id": x.actor_key_id,
-                "action": x.action,
-                "target_type": x.target_type,
-                "target_id": x.target_id,
-                "metadata": x.metadata_json,
-                "created_at": x.created_at,
-            }
+            AuditOut(
+                id=x.id,
+                organization_id=x.organization_id,
+                project_id=x.project_id,
+                actor_user_id=x.actor_user_id,
+                actor_key_id=x.actor_key_id,
+                action=x.action,
+                target_type=x.target_type,
+                target_id=x.target_id,
+                metadata=x.metadata_json,
+                created_at=x.created_at,
+            )
             for x in rows
         ],
         next_cursor=str(rows[-1].id) if more and rows else None,
@@ -761,14 +784,14 @@ def create_invitation(
         organization_id=organization_id,
         role=payload.role,
         token_digest=digest(raw),
-        created_by=principal.user.id,
+        created_by=_session_user(principal).id,
         expires_at=now + timedelta(hours=payload.expires_in_hours),
     )
     db.add(item)
     record_audit(
         db,
         organization_id=organization_id,
-        actor_user_id=principal.user.id,
+        actor_user_id=_session_user(principal).id,
         action="invitation.created",
         target_type="invitation",
         target_id=str(item.id),
@@ -844,7 +867,7 @@ def revoke_invitation(
     record_audit(
         db,
         organization_id=organization_id,
-        actor_user_id=principal.user.id,
+        actor_user_id=_session_user(principal).id,
         action="invitation.revoked",
         target_type="invitation",
         target_id=str(item.id),
@@ -863,6 +886,8 @@ def lookup_invitation(token: str, db: Session = Depends(get_db)):
     if not item:
         raise ApiError(410, "invitation_unavailable", "This invitation is no longer available.")
     org = db.get(Organization, item.organization_id)
+    if org is None:
+        raise ApiError(410, "invitation_unavailable", "This invitation is no longer available.")
     return {
         "organization_name": org.name,
         "role": item.role,
@@ -886,16 +911,16 @@ def accept_invitation(
         if origin and origin not in request.app.state.settings.origin_set:
             raise ApiError(403, "origin_not_allowed", "Request origin is not allowed.")
         csrf = request.headers.get("X-CSRF-Token")
-        if not csrf or digest(csrf) != principal.session.csrf_digest:
+        if not csrf or digest(csrf) != _session_row(principal).csrf_digest:
             raise ApiError(403, "csrf_failed", "A valid CSRF token is required.")
-        user = principal.user
+        user = _session_user(principal)
     else:
         payload = payload or InvitationAcceptIn()
         if not payload.email or not payload.password or not payload.display_name:
             raise ApiError(422, "invalid_request", "New account details are required.")
         email = payload.email.strip().lower()
-        user = db.scalar(select(User).where(User.email == email))
-        if user is None:
+        existing_user = db.scalar(select(User).where(User.email == email))
+        if existing_user is None:
             user = User(
                 email=email,
                 password_hash=hasher.hash(payload.password),
@@ -906,6 +931,8 @@ def accept_invitation(
         elif not principal:
             # Existing accounts must authenticate before joining an organization.
             raise ApiError(401, "unauthorized", "Sign in before accepting this invitation.")
+        else:
+            user = existing_user
     now = datetime.now(UTC)
     item = db.scalar(
         update(Invitation)
