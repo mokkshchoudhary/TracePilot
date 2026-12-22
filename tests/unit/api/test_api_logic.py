@@ -81,6 +81,83 @@ def test_digest_order_and_timezone_stable():
     assert canonical_digest(payload(shifted)) == canonical_digest(original)
 
 
+def test_legacy_payload_digest_is_unchanged_by_optional_analytics_fields():
+    import hashlib
+    import json
+
+    item = payload()
+    old_shape = {
+        "trace_id": item.trace_id,
+        "environment": item.environment,
+        "spans": [
+            {
+                "span_id": span.span_id,
+                "parent_span_id": span.parent_span_id,
+                "name": span.name,
+                "kind": span.kind,
+                "started_at": span.started_at.isoformat(timespec="microseconds").replace(
+                    "+00:00", "Z"
+                ),
+                "ended_at": span.ended_at.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                "status": span.status,
+                "model": span.model,
+                "input_tokens": span.input_tokens,
+                "output_tokens": span.output_tokens,
+                "error_type": span.error_type,
+            }
+            for span in sorted(item.spans, key=lambda value: value.span_id)
+        ],
+    }
+    expected = hashlib.sha256(
+        json.dumps(old_shape, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    assert canonical_digest(item) == expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"input_tokens": 1, "cached_input_tokens": -1},
+        {"provider": "Invalid Provider"},
+        {"prompt_version": "bad value"},
+    ],
+)
+def test_analytics_metadata_schema_is_bounded(change):
+    with pytest.raises(ValidationError):
+        payload([ROOT | change])
+
+
+def test_analytics_metadata_schema_accepts_valid_values():
+    trace = TraceIn.model_validate(
+        {
+            "trace_id": "3" * 32,
+            "service": "support-api",
+            "spans": [
+                ROOT
+                | {
+                    "kind": "llm",
+                    "model": "mock-support-v2",
+                    "provider": "mock",
+                    "prompt_version": "support-v2",
+                    "input_tokens": 20,
+                    "cached_input_tokens": 7,
+                }
+            ],
+        }
+    )
+    assert trace.service == "support-api"
+    assert trace.spans[0].cached_input_tokens == 7
+
+
+@pytest.mark.parametrize(
+    "span",
+    [ROOT | {"cached_input_tokens": 1}, ROOT | {"input_tokens": 4, "cached_input_tokens": 5}],
+)
+def test_cached_tokens_require_a_known_input_count_and_cannot_exceed_it(span):
+    with pytest.raises(Exception, match="Cached input tokens"):
+        validate_tree(payload([span]))
+
+
 def test_validation_errors_never_echo_input_values():
     app = FastAPI()
     install_error_handlers(app)

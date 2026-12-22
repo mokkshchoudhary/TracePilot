@@ -73,3 +73,39 @@ def test_application_result_same_when_api_up_or_down(live_server):
     assert alive.flush(5) and down.flush(5)
     alive.shutdown()
     down.shutdown()
+
+
+def test_sdk_analytics_fields_round_trip(live_server):
+    url, key, _ = live_server
+    sdk = TracePilot(url, key, service="support-api")
+
+    @sdk.trace("support.request")
+    def answer():
+        with sdk.span("reply.generate", kind="llm") as span:
+            span.set_usage(
+                model="mock-support-v2",
+                input_tokens=100,
+                output_tokens=10,
+                provider="mock",
+                cached_input_tokens=40,
+            )
+            span.set_prompt_version("support-v2")
+
+    answer()
+    assert sdk.flush(5)
+    with httpx.Client() as client:
+        result = client.get(
+            url + "/v1/traces",
+            headers={"Authorization": f"Bearer {key}"},
+            params={"service": "support-api", "provider": "mock", "prompt_version": "support-v2"},
+        )
+        detail = client.get(
+            url + "/v1/traces/" + result.json()["items"][0]["trace_id"],
+            headers={"Authorization": f"Bearer {key}"},
+        )
+    llm = next(span for span in detail.json()["spans"] if span["kind"] == "llm")
+    assert detail.json()["service"] == "support-api"
+    assert llm["provider"] == "mock"
+    assert llm["prompt_version"] == "support-v2"
+    assert llm["cached_input_tokens"] == 40
+    sdk.shutdown()

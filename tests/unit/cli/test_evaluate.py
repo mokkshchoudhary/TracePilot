@@ -1,5 +1,6 @@
 import json
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import httpx
 import pytest
@@ -20,7 +21,7 @@ GOOD = {
 }
 
 
-CONFIG = __file__.replace("tests\\unit\\cli\\test_evaluate.py", "tracepilot.yaml.example")
+CONFIG = Path(__file__).resolve().parents[3] / "tracepilot.yaml.example"
 
 
 def handler_factory(

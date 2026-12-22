@@ -89,6 +89,7 @@ def _trace_item(db: Session, trace: Trace) -> TraceSummary:
         span_count=trace.span_count,
         session_id=trace.session_id,
         total_tokens=total,
+        service=trace.service,
     )
 
 
@@ -109,6 +110,9 @@ def list_traces(
     q: str | None = Query(None, max_length=128),
     status: str | None = Query(None, pattern="^(ok|error)$"),
     model: str | None = Query(None, max_length=128),
+    service: str | None = Query(None, max_length=64),
+    provider: str | None = Query(None, max_length=64),
+    prompt_version: str | None = Query(None, max_length=128),
     min_duration_ms: float | None = Query(None, ge=0),
     environment: str | None = Query(None, max_length=32),
     session_id: str | None = Query(None, max_length=128),
@@ -125,6 +129,9 @@ def list_traces(
         "q": q,
         "status": status,
         "model": model,
+        "service": service,
+        "provider": provider,
+        "prompt_version": prompt_version,
         "min_duration_ms": min_duration_ms,
         "environment": environment,
         "session_id": session_id,
@@ -143,6 +150,19 @@ def list_traces(
             )
             .exists()
         )
+    if service:
+        query = query.where(Trace.service == service)
+    for field, value in (("provider", provider), ("prompt_version", prompt_version)):
+        if value:
+            query = query.where(
+                select(Span.span_id)
+                .where(
+                    Span.project_id == project_id,
+                    Span.trace_id == Trace.trace_id,
+                    getattr(Span, field) == value,
+                )
+                .exists()
+            )
     if min_duration_ms is not None:
         query = query.where(Trace.duration_ms >= min_duration_ms)
     if environment:
@@ -219,6 +239,9 @@ def get_trace(
                 input_tokens=s.input_tokens,
                 output_tokens=s.output_tokens,
                 error_type=s.error_type,
+                provider=s.provider,
+                prompt_version=s.prompt_version,
+                cached_input_tokens=s.cached_input_tokens,
             )
             for s in spans
         ],

@@ -19,6 +19,16 @@ def validate_tree(payload: TraceIn) -> None:
         raise ApiError(422, "invalid_trace", "Span IDs must be unique.")
     if any(s.ended_at < s.started_at for s in spans):
         raise ApiError(422, "invalid_trace", "Span end times must not precede start times.")
+    if any(
+        s.cached_input_tokens is not None
+        and (s.input_tokens is None or s.cached_input_tokens > s.input_tokens)
+        for s in spans
+    ):
+        raise ApiError(
+            422,
+            "invalid_trace",
+            "Cached input tokens require an input token count and cannot exceed it.",
+        )
     roots = [s for s in spans if s.parent_span_id is None]
     if len(roots) != 1:
         raise ApiError(422, "invalid_trace", "A trace must have exactly one root span.")
@@ -56,22 +66,27 @@ def canonical_digest(payload: TraceIn) -> str:
     data = {"trace_id": payload.trace_id, "environment": payload.environment, "spans": []}
     if payload.session_id is not None:
         data["session_id"] = payload.session_id
+    if payload.service is not None:
+        data["service"] = payload.service
     for s in sorted(payload.spans, key=lambda x: x.span_id):
-        data["spans"].append(
-            {
-                "span_id": s.span_id,
-                "parent_span_id": s.parent_span_id,
-                "name": s.name,
-                "kind": s.kind,
-                "started_at": _time(s.started_at),
-                "ended_at": _time(s.ended_at),
-                "status": s.status,
-                "model": s.model,
-                "input_tokens": s.input_tokens,
-                "output_tokens": s.output_tokens,
-                "error_type": s.error_type,
-            }
-        )
+        item = {
+            "span_id": s.span_id,
+            "parent_span_id": s.parent_span_id,
+            "name": s.name,
+            "kind": s.kind,
+            "started_at": _time(s.started_at),
+            "ended_at": _time(s.ended_at),
+            "status": s.status,
+            "model": s.model,
+            "input_tokens": s.input_tokens,
+            "output_tokens": s.output_tokens,
+            "error_type": s.error_type,
+        }
+        for field in ("provider", "prompt_version", "cached_input_tokens"):
+            value = getattr(s, field)
+            if value is not None:
+                item[field] = value
+        data["spans"].append(item)
     return hashlib.sha256(
         json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -91,6 +106,7 @@ def ingest(db: Session, project_id: uuid.UUID, payload: TraceIn) -> bool:
         status=root.status,
         payload_digest=digest,
         session_id=payload.session_id,
+        service=payload.service,
         span_count=len(payload.spans),
     )
     stmt = (
@@ -124,6 +140,9 @@ def ingest(db: Session, project_id: uuid.UUID, payload: TraceIn) -> bool:
                         input_tokens=s.input_tokens,
                         output_tokens=s.output_tokens,
                         error_type=s.error_type,
+                        provider=s.provider,
+                        prompt_version=s.prompt_version,
+                        cached_input_tokens=s.cached_input_tokens,
                     )
                     for s in payload.spans
                 ]

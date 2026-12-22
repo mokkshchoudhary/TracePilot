@@ -107,8 +107,16 @@ def main(argv=None):
                 trace_id=trace_id,
                 environment=("development", "staging", "production")[n % 3],
                 session_id=session,
+                service="kb-assistant" if n % 4 == 0 else "support-api",
                 spans=spans,
             )
+            for span in payload.spans:
+                if span.kind == "llm":
+                    span.provider = "local" if n % 17 == 0 else "mock"
+                    span.prompt_version = (
+                        "support-v2" if span.model == "mock-support-v2" else "support-v1"
+                    )
+                    span.cached_input_tokens = 30 if n % 3 == 0 else None
             ingest(db, demo_id, payload)
     output = []
     with factory.begin() as db:

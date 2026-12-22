@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     ARRAY,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     UniqueConstraint,
     Uuid,
@@ -191,6 +193,7 @@ class Trace(Base):
     trace_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     environment: Mapped[str] = mapped_column(String(32), nullable=False)
     session_id: Mapped[str | None] = mapped_column(String(128))
+    service: Mapped[str | None] = mapped_column(String(64))
     span_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -234,3 +237,47 @@ class Span(Base):
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
     error_type: Mapped[str | None] = mapped_column(String(64))
+    provider: Mapped[str | None] = mapped_column(String(64))
+    prompt_version: Mapped[str | None] = mapped_column(String(128))
+    cached_input_tokens: Mapped[int | None] = mapped_column(Integer)
+
+
+class ModelPrice(Base):
+    __tablename__ = "model_prices"
+    __table_args__ = (
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_model_price_currency"),
+        CheckConstraint("input_per_million >= 0", name="ck_model_price_input_nonnegative"),
+        CheckConstraint("cached_input_per_million >= 0", name="ck_model_price_cached_nonnegative"),
+        CheckConstraint("output_per_million >= 0", name="ck_model_price_output_nonnegative"),
+        CheckConstraint(
+            "effective_to IS NULL OR effective_to > effective_from", name="ck_model_price_interval"
+        ),
+        Index(
+            "ix_model_prices_org_model_effective",
+            "organization_id",
+            "provider",
+            "model",
+            "effective_from",
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE")
+    )
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    input_per_million: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    cached_input_per_million: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    output_per_million: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    effective_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_fictional: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

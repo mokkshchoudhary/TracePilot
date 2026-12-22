@@ -33,6 +33,7 @@ ROLE_PERMISSIONS = {
     "projects:manage": {"owner"},
     "settings:manage": {"owner"},
     "audit:read": {"owner"},
+    "pricing:manage": {"owner"},
 }
 KEY_SCOPES = {
     "traces:read": "traces:read",

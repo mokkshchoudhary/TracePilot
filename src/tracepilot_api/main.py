@@ -2,8 +2,10 @@ from fastapi import FastAPI
 
 from tracepilot_api.config import Settings, get_settings
 from tracepilot_api.errors import install_error_handlers
+from tracepilot_api.routes.analytics import router as analytics_router
 from tracepilot_api.routes.health import router as health_router
 from tracepilot_api.routes.identity import router as identity_router
+from tracepilot_api.routes.pricing import router as pricing_router
 from tracepilot_api.routes.traces import router as traces_router
 
 
@@ -85,6 +87,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(traces_router)
     app.include_router(identity_router)
+    app.include_router(analytics_router)
+    app.include_router(pricing_router)
     return app
 
 

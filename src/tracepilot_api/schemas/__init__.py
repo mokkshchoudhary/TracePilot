@@ -25,6 +25,9 @@ class SpanIn(StrictModel):
     input_tokens: StrictInt | None = Field(default=None, ge=0, le=10_000_000)
     output_tokens: StrictInt | None = Field(default=None, ge=0, le=10_000_000)
     error_type: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_.]{0,63}$")
+    provider: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_.-]{0,63}$")
+    prompt_version: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.:@/-]{1,128}$")
+    cached_input_tokens: StrictInt | None = Field(default=None, ge=0, le=10_000_000)
 
     @field_validator("span_id", "parent_span_id")
     @classmethod
@@ -47,6 +50,7 @@ class TraceIn(StrictModel):
         pattern=r"^[A-Za-z0-9_.:-]{1,128}$",
         description="Opaque identifier only; callers must never use emails or names.",
     )
+    service: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.:/-]{1,64}$")
     spans: list[SpanIn] = Field(min_length=1, max_length=100)
 
     @field_validator("trace_id")
@@ -73,6 +77,7 @@ class TraceSummary(BaseModel):
     span_count: int
     session_id: str | None = None
     total_tokens: int | None = None
+    service: str | None = None
 
 
 class TraceList(BaseModel):
@@ -93,6 +98,9 @@ class SpanOut(BaseModel):
     input_tokens: int | None
     output_tokens: int | None
     error_type: str | None
+    provider: str | None = None
+    prompt_version: str | None = None
+    cached_input_tokens: int | None = None
 
 
 class TraceDetail(TraceSummary):

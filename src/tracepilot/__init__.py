@@ -23,6 +23,9 @@ import httpx
 __version__ = "0.1.0"
 _NAME = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
 _ERROR = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,63}$")
+_PROVIDER = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
+_PROMPT_VERSION = re.compile(r"^[A-Za-z0-9_.:@/-]{1,128}$")
+_SERVICE = re.compile(r"^[A-Za-z0-9_.:/-]{1,64}$")
 _KINDS = frozenset({"internal", "tool", "retrieval", "llm"})
 _MAX_SPANS = 100
 _current: contextvars.ContextVar[tuple[TracePilot, _TraceState, Span] | None] = (
@@ -45,8 +48,8 @@ def _identifier(size: int) -> str:
 
 
 class _TraceState:
-    def __init__(self, trace_id: str, environment: str):
-        self.trace_id, self.environment = trace_id, environment
+    def __init__(self, trace_id: str, environment: str, service: str | None):
+        self.trace_id, self.environment, self.service = trace_id, environment, service
         self.spans: list[dict[str, Any]] = []
         self.lock = threading.Lock()
 
@@ -67,6 +70,9 @@ class Span:
         self.input_tokens: int | None = None
         self.output_tokens: int | None = None
         self.error_type: str | None = None
+        self.provider: str | None = None
+        self.prompt_version: str | None = None
+        self.cached_input_tokens: int | None = None
         self._token: contextvars.Token | None = None
 
     def set_usage(
@@ -74,14 +80,57 @@ class Span:
         model: str | None = None,
         input_tokens: int | None = None,
         output_tokens: int | None = None,
+        *,
+        provider: str | None = None,
+        cached_input_tokens: int | None = None,
     ) -> None:
         if model is not None:
             self.model = re.sub(r"[^A-Za-z0-9_.:/-]", "_", str(model))[:128] or "unknown"
+        if provider is not None:
+            candidate = re.sub(r"[^a-z0-9_.-]", "_", str(provider).lower())[:64]
+            if not _PROVIDER.fullmatch(candidate):
+                self._client._increment("invalid_fields")
+                self.provider = None
+            else:
+                self.provider = candidate
         for field, value in (("input_tokens", input_tokens), ("output_tokens", output_tokens)):
             if value is not None:
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                    raise ValueError(f"{field} must be a nonnegative integer")
+                    self._client._increment("invalid_fields")
+                    setattr(self, field, None)
+                    continue
+                if value > 10_000_000:
+                    self._client._increment("invalid_fields")
+                    setattr(self, field, None)
+                    continue
                 setattr(self, field, value)
+        if (
+            cached_input_tokens is None
+            and self.cached_input_tokens is not None
+            and (self.input_tokens is None or self.cached_input_tokens > self.input_tokens)
+        ):
+            self.cached_input_tokens = None
+            self._client._increment("invalid_fields")
+        if cached_input_tokens is not None:
+            if (
+                isinstance(cached_input_tokens, bool)
+                or not isinstance(cached_input_tokens, int)
+                or not 0 <= cached_input_tokens <= 10_000_000
+                or self.input_tokens is None
+                or cached_input_tokens > self.input_tokens
+            ):
+                self._client._increment("invalid_fields")
+                self.cached_input_tokens = None
+            else:
+                self.cached_input_tokens = cached_input_tokens
+
+    def set_prompt_version(self, value: str) -> None:
+        candidate = re.sub(r"[^A-Za-z0-9_.:@/-]", "_", str(value))[:128]
+        if not _PROMPT_VERSION.fullmatch(candidate):
+            self._client._increment("invalid_fields")
+            self.prompt_version = None
+        else:
+            self.prompt_version = candidate
 
     def set_error_type(self, name: str) -> None:
         self.error_type = name if _ERROR.fullmatch(name) else "Error"
@@ -126,7 +175,15 @@ class Span:
             "ended_at": _iso(end),
             "status": self.status,
         }
-        for key in ("model", "input_tokens", "output_tokens", "error_type"):
+        for key in (
+            "model",
+            "input_tokens",
+            "output_tokens",
+            "error_type",
+            "provider",
+            "prompt_version",
+            "cached_input_tokens",
+        ):
             value = getattr(self, key)
             if value is not None:
                 item[key] = value
@@ -153,6 +210,7 @@ class TracePilot:
         timeout: float = 5.0,
         max_queue: int = 1000,
         enabled: bool = True,
+        service: str | None = None,
         transport: httpx.BaseTransport | None = None,
         batch_max_traces: int = 50,
         batch_max_bytes: int = 512 * 1024,
@@ -167,6 +225,10 @@ class TracePilot:
         _random: Callable[[], float] = random.random,
     ):
         self.api_url, self._api_key = api_url.rstrip("/"), api_key
+        self._invalid_service = service is not None and (
+            not isinstance(service, str) or _SERVICE.fullmatch(service) is None
+        )
+        self.service = service if service is None or not self._invalid_service else None
         self.environment, self.timeout, self.enabled = environment, timeout, enabled
         if not 0.0 <= sample_rate <= 1.0:
             raise ValueError("sample_rate must be between 0 and 1")
@@ -189,6 +251,7 @@ class TracePilot:
             "dropped_export_error": 0,
             "dropped_spans": 0,
             "invalid_names": 0,
+            "invalid_fields": 0,
             "batches_sent": 0,
             "retries": 0,
             "dropped_rejected": 0,
@@ -196,6 +259,8 @@ class TracePilot:
             "sampled_out": 0,
             "last_error": None,
         }
+        if self._invalid_service:
+            self._stats["invalid_fields"] += 1
         self._transport = transport
         self._closed = False
         self._flush_requested = threading.Event()
@@ -228,6 +293,7 @@ class TracePilot:
             os.environ.get("TRACEPILOT_API_URL", "http://127.0.0.1:8000"),
             key,
             environment=os.environ.get("TRACEPILOT_ENVIRONMENT", "development"),
+            service=os.environ.get("TRACEPILOT_SERVICE"),
             sample_rate=float(os.environ.get("TRACEPILOT_SAMPLE_RATE", "1.0")),
             batch_max_delay=float(os.environ.get("TRACEPILOT_BATCH_MAX_DELAY", "1.0")),
         )
@@ -265,7 +331,7 @@ class TracePilot:
         if active and active[0] is self:
             state, parent = active[1], active[2].span_id
         else:
-            state, parent = _TraceState(_identifier(16), self.environment), None
+            state, parent = _TraceState(_identifier(16), self.environment, self.service), None
         return Span(self, state, safe, kind, parent)
 
     def trace(self, name: str, kind: str = "internal") -> Callable[[F], F]:
@@ -306,6 +372,8 @@ class TracePilot:
             "environment": state.environment,
             "spans": sorted(state.spans, key=lambda x: x["span_id"]),
         }
+        if state.service is not None:
+            payload["service"] = state.service
         try:
             self._queue.put_nowait(payload)
             self._increment("enqueued")
