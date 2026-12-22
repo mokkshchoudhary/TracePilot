@@ -42,6 +42,7 @@ def write_config(path: Path, candidate: str) -> Path:
                 "baseline: support-v1",
                 f"candidate: {candidate}",
                 "provider: mock",
+                "models: [mock-support-v2]",
                 "thresholds:",
                 "  min_task_completion: 0.90",
                 "  max_error_rate: 0.05",
@@ -101,7 +102,9 @@ def _trace_id_from_api(client: httpx.Client) -> str:
     matches = [
         item
         for item in items
-        if item.get("root_name") == "support.request" and item.get("status") == "error"
+        # /v1/traces items expose the root operation as "name".
+        if (item.get("name") or item.get("root_name")) == "support.request"
+        and item.get("status") == "error"
     ]
     if not matches:
         raise StoryFailure("support_agent completed but no failed support trace was found")

@@ -660,3 +660,26 @@ def test_slow_three_thousand_real_worker_items(client, evaluation_worker):
             .where(ExperimentArm.experiment_id == uuid.UUID(eid), RunItem.status == "succeeded")
         )
         assert count == 3000
+
+
+def test_cli_request_body_with_null_optionals_is_accepted(client):
+    """The CLI sends null for evaluators/judge_rubrics/spending_limit; the API must accept it."""
+    api, key, project_id, factory = client
+    seed_demo_prompts(project_id, factory)
+    load_synthetic(project_id, factory=factory)
+    body = {
+        "name": None,
+        "dataset": "support-smoke-v1",
+        "provider": "mock",
+        "models": ["mock-support-v1"],
+        "prompts": ["support-v1", "support-v2"],
+        "baseline": {"prompt": "support-v1", "model": "mock-support-v1"},
+        "evaluators": None,
+        "judge_rubrics": None,
+        "seed": 1234,
+        "spending_limit": None,
+        "source": "cli",
+    }
+    response = api.post("/v1/experiments/preview", headers=_headers(key), json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["judge_calls"] == 0

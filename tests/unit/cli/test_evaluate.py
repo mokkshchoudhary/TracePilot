@@ -206,8 +206,9 @@ def test_baseline_override_used_in_request():
     assert result.code == 0
     assert seen["body"]["baseline"]["prompt"] == "support-v9"
     assert seen["body"]["prompts"][0] == "support-v9"
-    assert seen["body"]["models"] == ["mock-support-v1"]
-    assert seen["params"]["baseline"] == "support-v9|mock-support-v1"
+    # tracepilot.yaml.example pins the stronger offline mock model.
+    assert seen["body"]["models"] == ["mock-support-v2"]
+    assert seen["params"]["baseline"] == "support-v9|mock-support-v2"
 
 
 def test_secret_is_never_printed_or_written(monkeypatch, capsys):

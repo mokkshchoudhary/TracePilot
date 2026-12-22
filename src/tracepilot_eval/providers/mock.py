@@ -66,10 +66,9 @@ class MockProvider:
         seed: int = 20261222,
     ) -> CandidateOutput:
         params = params or {}
-        prompt_hash = hashlib.sha256(prompt_text.encode()).hexdigest()
-        failed = _unit_hash(case.external_id, model, prompt_hash, str(seed)) < self.error_rates.get(
-            model, 0.12
-        )
+        # Model capability failures depend on the case, model and seed only: two prompts with the
+        # same instructions behave identically, so comparisons show real prompt effects, not noise.
+        failed = _unit_hash(case.external_id, model, str(seed)) < self.error_rates.get(model, 0.12)
         lower_prompt = prompt_text.lower()
         use_tools = any(
             word in lower_prompt for word in ("tool", "lookup", "function")

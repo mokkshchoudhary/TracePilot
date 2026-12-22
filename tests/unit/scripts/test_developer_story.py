@@ -38,6 +38,7 @@ def test_write_config_targets_seeded_mock_dataset() -> None:
         "baseline: support-v1\n"
         "candidate: support-v3\n"
         "provider: mock\n"
+        "models: [mock-support-v2]\n"
         "thresholds:\n"
         "  min_task_completion: 0.90\n"
         "  max_error_rate: 0.05\n"

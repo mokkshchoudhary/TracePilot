@@ -1,0 +1,9 @@
+# Benchmark-only override: run the API with N uvicorn worker processes (uvicorn reads
+# WEB_CONCURRENCY). Usage:
+#   $env:TRACEPILOT_API_WORKERS = "4"
+#   docker compose -f compose.yaml -f benchmarks/compose.bench.yaml up -d --wait api
+# Prometheus counters are per process when WEB_CONCURRENCY > 1 (no multiprocess mode).
+services:
+  api:
+    environment:
+      WEB_CONCURRENCY: ${TRACEPILOT_API_WORKERS:-1}

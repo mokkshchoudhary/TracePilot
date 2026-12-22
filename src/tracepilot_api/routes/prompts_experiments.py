@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -559,6 +559,13 @@ class ExperimentCreate(Strict):
     evaluators: list[dict] | None = None
     judge_rubrics: list[dict] = Field(default_factory=list)
     seed: int = 1234
+
+    @field_validator("judge_rubrics", mode="before")
+    @classmethod
+    def _null_rubrics(cls, value):
+        # The CLI contract allows null for "no judge rubrics".
+        return [] if value is None else value
+
     spending_limit: dict | None = None
     source: str | None = None
 
