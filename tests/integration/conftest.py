@@ -1,0 +1,103 @@
+import os
+import socket
+import threading
+import time
+from urllib.parse import urlsplit, urlunsplit
+
+import pytest
+import uvicorn
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
+
+from tracepilot_api.config import get_settings
+from tracepilot_api.db import get_db
+from tracepilot_api.main import create_app
+from tracepilot_api.models import ApiKey, Project
+from tracepilot_api.security import issue_key
+
+
+def _test_url():
+    base = os.getenv("TEST_DATABASE_URL") or get_settings().effective_database_url
+    parts = urlsplit(base)
+    dev_name = urlsplit(get_settings().effective_database_url).path.lstrip("/")
+    test_name = parts.path.lstrip("/") if os.getenv("TEST_DATABASE_URL") else "tracepilot_test"
+    if not test_name.endswith("_test") or test_name == dev_name:
+        pytest.exit(
+            "Refusing integration tests: database name must end with _test and "
+            "differ from development.",
+            returncode=2,
+        )
+    return urlunsplit((parts.scheme, parts.netloc, "/" + test_name, parts.query, parts.fragment))
+
+
+@pytest.fixture(scope="session")
+def database_url():
+    url = _test_url()
+    parts = urlsplit(url)
+    maintenance = urlunsplit((parts.scheme, parts.netloc, "/postgres", parts.query, parts.fragment))
+    with create_engine(maintenance, isolation_level="AUTOCOMMIT").connect() as conn:
+        exists = conn.execute(
+            text("SELECT 1 FROM pg_database WHERE datname=:name"), {"name": parts.path.lstrip("/")}
+        ).scalar()
+        if not exists:
+            conn.execute(text('CREATE DATABASE "' + parts.path.lstrip("/") + '"'))
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "head")
+    return url
+
+
+@pytest.fixture
+def client(database_url):
+    factory = sessionmaker(create_engine(database_url), expire_on_commit=False)
+    with factory.begin() as db:
+        db.execute(text("TRUNCATE spans, traces, api_keys, projects CASCADE"))
+        project = Project(name="integration")
+        db.add(project)
+        db.flush()
+        raw, digest = issue_key()
+        db.add(ApiKey(project_id=project.id, key_digest=digest))
+        project_id = project.id
+    app = create_app()
+
+    def override():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override
+    return TestClient(app), raw, project_id, factory
+
+
+@pytest.fixture
+def live_server(client):
+    _, key, _, factory = client
+    app = create_app()
+
+    def override():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="critical", lifespan="off")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 5
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if not server.started:
+        server.should_exit = True
+        thread.join(5)
+        pytest.fail("uvicorn test server did not start")
+    try:
+        yield f"http://127.0.0.1:{port}", key, factory
+    finally:
+        server.should_exit = True
+        thread.join(5)
+        assert not thread.is_alive(), "uvicorn test server did not stop cleanly"

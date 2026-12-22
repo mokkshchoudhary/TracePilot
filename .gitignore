@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.key
+secrets/
+
+# Generated telemetry, reports, artefacts
+artifacts/
+reports/
+benchmarks/results/raw/
+*.log
+
+# Node / Next.js
+node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/playwright-report/
+apps/web/test-results/
+apps/web/next-env.d.ts
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# Tooling
+.gaffer/
+.claude/settings.local.json
+.vscode/
+.idea/
+
+# Local dev keys written by seed/admin helpers
+.tracepilot/
+
+# Tool caches created inside the workspace
+.tmp/
+.uv-cache/

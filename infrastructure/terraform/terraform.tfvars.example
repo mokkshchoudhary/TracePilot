@@ -1,0 +1,31 @@
+aws_region         = "us-east-1"
+name               = "tracepilot-example"
+availability_zones = ["us-east-1a", "us-east-1b"]
+route53_zone_id    = "Z0123456789EXAMPLE"
+domain_name        = "tracepilot.example.com"
+
+# Replace with images built from this repository's future Dockerfiles.
+api_image       = "123456789012.dkr.ecr.us-east-1.amazonaws.com/tracepilot-api:example"
+web_image       = "123456789012.dkr.ecr.us-east-1.amazonaws.com/tracepilot-web:example"
+worker_image    = "123456789012.dkr.ecr.us-east-1.amazonaws.com/tracepilot-worker:example"
+scheduler_image = "123456789012.dkr.ecr.us-east-1.amazonaws.com/tracepilot-scheduler:example"
+migrate_image   = "123456789012.dkr.ecr.us-east-1.amazonaws.com/tracepilot-api:example"
+
+# Create these Secrets Manager entries out of band. Use per-service maps so
+# each container receives only the values it needs. Do not put secret values here.
+service_secret_arns = {
+  api = {
+    TRACEPILOT_APP_SECRET = "arn:aws:secretsmanager:us-east-1:123456789012:secret:tracepilot/api-app-secret-example"
+  }
+  web = {}
+  worker = {
+    TRACEPILOT_APP_SECRET = "arn:aws:secretsmanager:us-east-1:123456789012:secret:tracepilot/worker-app-secret-example"
+  }
+  scheduler = {}
+  migrate = {}
+}
+
+# Adjust these values after reviewing workload requirements and live pricing.
+db_multi_az            = false
+db_deletion_protection = true
+log_retention_days     = 30

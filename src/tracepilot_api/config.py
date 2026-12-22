@@ -1,0 +1,30 @@
+from functools import lru_cache
+from urllib.parse import quote
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    database_url: str | None = None
+    postgres_user: str = "tracepilot"
+    postgres_password: str = ""
+    tracepilot_db_host: str = "127.0.0.1"
+    tracepilot_db_port: int = 5432
+    postgres_db: str = "tracepilot"
+    max_body_bytes: int = 262144
+
+    @property
+    def effective_database_url(self) -> str:
+        return self.database_url or "postgresql+psycopg://{}:{}@{}:{}/{}".format(
+            quote(self.postgres_user),
+            quote(self.postgres_password, safe=""),
+            self.tracepilot_db_host,
+            self.tracepilot_db_port,
+            self.postgres_db,
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

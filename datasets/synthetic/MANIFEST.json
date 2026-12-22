@@ -1,0 +1,47 @@
+{
+  "counts": {
+    "invoice-v1.jsonl": {
+      "fail": 13,
+      "pass": 147,
+      "task": "invoice_extraction",
+      "total": 160
+    },
+    "retrieval-v1.jsonl": {
+      "fail": 9,
+      "pass": 151,
+      "task": "document_retrieval",
+      "total": 160
+    },
+    "support-smoke-v1.jsonl": {
+      "fail": 3,
+      "pass": 21,
+      "task": "customer_support",
+      "total": 24
+    },
+    "support-v1.jsonl": {
+      "fail": 22,
+      "pass": 188,
+      "task": "customer_support",
+      "total": 210
+    }
+  },
+  "generator_version": "1.0.0",
+  "label_counts": {
+    "fail": 44,
+    "pass": 486
+  },
+  "seed": 20261222,
+  "sha256": {
+    "invoice-v1.jsonl": "31e82d4a29a8f40f97dea8e36564e29b02e53387a65ab39e83ae65c3518b044e",
+    "knowledge-base.jsonl": "4a3b87506a336f0181a80358c190c8e11ed3b9c587b65ae5d86d0155da02a0e6",
+    "retrieval-v1.jsonl": "7e5ec2cf0b34a1b3738defefa8e0a84378c840889c79057ab5f13cc9dac2f769",
+    "support-smoke-v1.jsonl": "a2e1a79a18b183a9fe8995cbcb7d40a5ea2ef1ce576943740d74b21152fe6061",
+    "support-v1.jsonl": "97809bad0ad837c5e54c77675a6337517d738d51bd24d12401716c7c93a759ab"
+  },
+  "task_counts": {
+    "customer_support": 210,
+    "document_retrieval": 160,
+    "invoice_extraction": 160
+  },
+  "total_cases": 554
+}

@@ -1,0 +1,86 @@
+from fastapi import FastAPI
+
+from tracepilot_api.config import Settings, get_settings
+from tracepilot_api.errors import install_error_handlers
+from tracepilot_api.routes.health import router as health_router
+from tracepilot_api.routes.traces import router as traces_router
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    chosen = settings or get_settings()
+    app = FastAPI(title="TracePilot API", version="0.1.0")
+    app.state.settings = chosen
+    install_error_handlers(app)
+
+    class BodyLimitMiddleware:
+        def __init__(self, inner):
+            self.inner = inner
+
+        async def __call__(self, scope, receive, send):
+            if (
+                scope["type"] != "http"
+                or scope["method"] not in {"POST", "PUT", "PATCH"}
+                or not scope["path"].startswith("/v1")
+            ):
+                await self.inner(scope, receive, send)
+                return
+            headers = {k.lower(): v for k, v in scope.get("headers", [])}
+            length = headers.get(b"content-length", b"").decode("latin1")
+            if length.isdigit() and int(length) > chosen.max_body_bytes:
+                await self._too_large(send)
+                return
+            chunks, total, more = [], 0, True
+            while more:
+                message = await receive()
+                chunk = message.get("body", b"")
+                total += len(chunk)
+                if total > chosen.max_body_bytes:
+                    await self._too_large(send)
+                    return
+                chunks.append(chunk)
+                more = message.get("more_body", False)
+            body = b"".join(chunks)
+            delivered = False
+
+            async def replay():
+                nonlocal delivered
+                if not delivered:
+                    delivered = True
+                    return {"type": "http.request", "body": body, "more_body": False}
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            await self.inner(scope, replay, send)
+
+        @staticmethod
+        async def _too_large(send):
+            import json
+
+            body = json.dumps(
+                {
+                    "error": {
+                        "code": "payload_too_large",
+                        "message": "Request body exceeds the allowed size.",
+                        "details": [],
+                    }
+                }
+            ).encode()
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 413,
+                    "headers": [
+                        (b"content-type", b"application/json"),
+                        (b"content-length", str(len(body)).encode()),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+
+    app.add_middleware(BodyLimitMiddleware)
+
+    app.include_router(health_router)
+    app.include_router(traces_router)
+    return app
+
+
+app = create_app()

@@ -1,0 +1,9 @@
+dataset: support-smoke-v1
+baseline: support-v1
+candidate: support-v2
+provider: mock
+thresholds:
+  min_task_completion: 0.90
+  max_error_rate: 0.05
+  max_p95_latency_ms: 3000
+  max_quality_drop: 0.02

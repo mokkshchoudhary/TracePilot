@@ -1,0 +1,6 @@
+node_modules
+.next
+src/lib/api-types.ts
+openapi.json
+playwright-report
+test-results
