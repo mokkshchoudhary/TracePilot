@@ -20,6 +20,7 @@ class IngestUser(HttpUser):
         self.key = os.environ["TRACEPILOT_API_KEY"]
         self.run_id = os.environ["TRACEPILOT_BENCH_RUN_ID"]
         self.seed = int(os.getenv("TRACEPILOT_BENCH_SEED", "1"))
+        self.base_epoch_ms = int(os.getenv("TRACEPILOT_BENCH_BASE_MS", "0"))
         self.rng = random.Random(self.seed + id(self) % 100000)
         self.retry_rate = float(os.getenv("TRACEPILOT_BENCH_RETRY_RATE", "0.02"))
         self.past: list[dict] = []
@@ -33,7 +34,7 @@ class IngestUser(HttpUser):
             else:
                 _counter += 1
                 seq = _counter
-                payload = make_payload(self.run_id, seq, self.rng)
+                payload = make_payload(self.run_id, seq, self.rng, base_epoch_ms=self.base_epoch_ms)
                 self.past.append(payload)
             unique = payload["trace_id"] not in _sent
             if unique:

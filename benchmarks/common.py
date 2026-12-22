@@ -53,13 +53,19 @@ def database_url() -> str:
 
 
 def make_payload(
-    run_id: str, sequence: int, rng: random.Random, *, span_count: int | None = None
+    run_id: str,
+    sequence: int,
+    rng: random.Random,
+    *,
+    span_count: int | None = None,
+    base_epoch_ms: int = 0,
 ) -> dict[str, Any]:
     """Create a deterministic valid trace with a connected parent tree."""
     n = span_count or rng.choices([x[0] for x in WEIGHTS], weights=[x[1] for x in WEIGHTS])[0]
     prefix = run_id.replace("-", "")[:16].lower().ljust(16, "0")
     trace_id = f"{prefix}{sequence:016x}"
-    base_ms = sequence * 100
+    # Runs pass a recent base time: epoch-era timestamps would be deleted by retention mid-run.
+    base_ms = base_epoch_ms + sequence * 100
     spans: list[dict[str, Any]] = []
     for i in range(n):
         sid = f"{i + 1:016x}"

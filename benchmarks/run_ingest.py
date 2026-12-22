@@ -64,7 +64,12 @@ def main() -> int:
         "--csv-full-history",
     ]
     env = os.environ.copy()
-    env.update(TRACEPILOT_BENCH_RUN_ID=run_id, TRACEPILOT_BENCH_SEED="1")
+    env.update(
+        TRACEPILOT_BENCH_RUN_ID=run_id,
+        TRACEPILOT_BENCH_SEED="1",
+        # One hour ago: recent enough for retention, well before the run's wall clock.
+        TRACEPILOT_BENCH_BASE_MS=str(int(time.time() * 1000) - 3_600_000),
+    )
     safe_cmd = [part if "TRACEPILOT_API_KEY" not in part else "<redacted>" for part in command]
     with psycopg.connect(_sql_url(database_url())) as db:
         with db.cursor() as cur:
@@ -78,12 +83,27 @@ def main() -> int:
         proc = subprocess.Popen(  # noqa: S603
             command, env=env, stdout=log_file, stderr=subprocess.STDOUT, text=True
         )
+        stop_reason = "duration"
+        polls = 0
         while proc.poll() is None:
             time.sleep(1)
+            polls += 1
             with db.cursor() as cur:
                 cur.execute("select pg_database_size(current_database())")
                 growth = cur.fetchone()[0] - baseline_size
+                committed_now = 0
+                if polls % 5 == 0:  # span count is costlier; every 5 s is enough for the cap
+                    cur.execute(
+                        "select coalesce(sum(span_count), 0) from traces"
+                        " where environment=%s and session_id=%s",
+                        ("bench", f"bench-{run_id}"),
+                    )
+                    committed_now = int(cur.fetchone()[0])
             if growth > a.max_db_growth_mb * 1024 * 1024:
+                stop_reason = "max_db_growth"
+            elif committed_now >= a.max_span_events:
+                stop_reason = "max_span_events"
+            if stop_reason != "duration":
                 proc.terminate()
                 proc.wait(timeout=10)
                 break
@@ -103,6 +123,16 @@ def main() -> int:
                 ("bench", f"bench-{run_id}"),
             )
             committed = cur.fetchone()[0]
+            cur.execute(
+                "select count(*) - count(distinct trace_id) from traces where environment=%s and session_id=%s",
+                ("bench", f"bench-{run_id}"),
+            )
+            persisted_duplicate_traces = cur.fetchone()[0]
+            cur.execute(
+                "select count(*) - count(distinct (s.trace_id, s.span_id)) from spans s join traces t using (project_id, trace_id) where t.environment=%s and t.session_id=%s",
+                ("bench", f"bench-{run_id}"),
+            )
+            persisted_duplicate_spans = cur.fetchone()[0]
         env_info = environment_info()
         env_info["software"]["postgresql"] = pg_version
     # Locust's aggregate CSV contains request count, failures and latency fields.
@@ -130,11 +160,16 @@ def main() -> int:
             "profile": a.profile,
         },
         "command": safe_cmd,
+        "stop_reason": stop_reason,
         "attempted_requests": attempted,
         "accepted_responses": max(0, attempted - failures),
         "committed_unique_traces": committed,
         "committed_spans": spans,
-        "duplicates": max(0, attempted - committed),
+        # Deliberate re-sends of already accepted payloads (idempotent retries, answered 200).
+        "idempotent_resends": max(0, attempted - committed),
+        # Rows stored more than once for this run (must be 0).
+        "persisted_duplicate_traces": persisted_duplicate_traces,
+        "persisted_duplicate_spans": persisted_duplicate_spans,
         "drops_errors_by_status": {"locust_failures": failures},
         "persisted_spans_per_second_including_drain": spans / max(elapsed, 0.001),
         "latency_ms": {
@@ -150,7 +185,9 @@ def main() -> int:
         + "\n".join(
             [
                 f"| Attempted requests | {attempted} requests | workload dependent |",
-                f"| Committed unique traces | {committed} traces | duplicates must be 0 |",
+                f"| Committed unique traces | {committed} traces | |",
+                f"| Idempotent re-sends (retries answered 200) | {raw['idempotent_resends']} requests | deliberate retry workload |",
+                f"| Persisted duplicate traces / spans | {persisted_duplicate_traces} / {persisted_duplicate_spans} | must be 0 |",
                 f"| Committed spans | {spans} span events | 1,000,000 target for scale profile |",
                 f"| Persisted throughput | {raw['persisted_spans_per_second_including_drain']:.2f} span events/s | target depends on machine |",
                 f"| Errors | {failures} requests | reported alongside successful latency |",

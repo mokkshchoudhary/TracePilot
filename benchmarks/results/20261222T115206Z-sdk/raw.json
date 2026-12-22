@@ -1,0 +1,20 @@
+{
+  "added_time_us": {
+    "mean": 156.99400500000002,
+    "p50": 52.8,
+    "p95": 161.8,
+    "p99": 707.2619999999902
+  },
+  "calls": 20000,
+  "config": {
+    "iterations": 20000,
+    "warmup_iterations": 1000
+  },
+  "drop_counters": {
+    "dropped_auth": 0,
+    "dropped_export_error": 0,
+    "dropped_queue_full": 16063,
+    "dropped_rejected": 0,
+    "dropped_spans": 0
+  }
+}
