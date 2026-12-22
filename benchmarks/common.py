@@ -34,6 +34,14 @@ def database_url() -> str:
     explicit = os.getenv("DATABASE_URL") or os.getenv("TRACEPILOT_DB_URL")
     if explicit:
         return explicit.replace("postgresql://", "postgresql+psycopg://", 1)
+    if "POSTGRES_PASSWORD" not in os.environ:
+        # Same source of truth as the API: environment plus the ignored local .env file.
+        try:
+            from tracepilot_api.config import get_settings
+
+            return get_settings().effective_database_url
+        except ImportError:
+            pass
     user = os.getenv("POSTGRES_USER", "tracepilot")
     password = os.getenv("POSTGRES_PASSWORD", "")
     host = os.getenv("TRACEPILOT_DB_HOST", "127.0.0.1")

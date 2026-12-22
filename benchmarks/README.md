@@ -22,12 +22,12 @@ Locust ingestion currently uses its headless runner and time limit; `--max-span-
 $env:TRACEPILOT_API_URL = "http://127.0.0.1:8000"
 $env:TRACEPILOT_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Project key" -AsSecureString)).Password
 $env:DATABASE_URL = "postgresql+psycopg://tracepilot:local-password@127.0.0.1:5432/tracepilot"
-uv run --group bench python benchmarks/run_ingest.py --profile smoke
-uv run --group bench python benchmarks/run_ingest.py --profile scale --users 100 --spawn-rate 5 --duration 900 --warmup 30 --max-span-events 1000000 --max-db-growth-mb 2048
-uv run --group bench python benchmarks/sdk_overhead.py --iterations 20000 --warmup 1000
+uv run --group bench python -m benchmarks.run_ingest --profile smoke
+uv run --group bench python -m benchmarks.run_ingest --profile scale --users 100 --spawn-rate 5 --duration 900 --warmup 30 --max-span-events 1000000 --max-db-growth-mb 2048
+uv run --group bench python -m benchmarks.sdk_overhead --iterations 20000 --warmup 1000
 # Restart the API immediately before this command for the documented cold definition.
-uv run --group bench python benchmarks/query_bench.py --repeats 20
-uv run python benchmarks/cleanup.py --run-id <run-id>
+uv run --group bench python -m benchmarks.query_bench --repeats 20
+uv run python -m benchmarks.cleanup --run-id <run-id>
 Remove-Item Env:TRACEPILOT_API_KEY
 ```
 
@@ -37,12 +37,12 @@ Remove-Item Env:TRACEPILOT_API_KEY
 export TRACEPILOT_API_URL=http://127.0.0.1:8000
 read -rsp 'Project key: ' TRACEPILOT_API_KEY; export TRACEPILOT_API_KEY; echo
 export DATABASE_URL='postgresql+psycopg://tracepilot:local-password@127.0.0.1:5432/tracepilot'
-uv run --group bench python benchmarks/run_ingest.py --profile smoke
-uv run --group bench python benchmarks/run_ingest.py --profile scale --users 100 --spawn-rate 5 --duration 900 --warmup 30 --max-span-events 1000000 --max-db-growth-mb 2048
-uv run --group bench python benchmarks/sdk_overhead.py --iterations 20000 --warmup 1000
+uv run --group bench python -m benchmarks.run_ingest --profile smoke
+uv run --group bench python -m benchmarks.run_ingest --profile scale --users 100 --spawn-rate 5 --duration 900 --warmup 30 --max-span-events 1000000 --max-db-growth-mb 2048
+uv run --group bench python -m benchmarks.sdk_overhead --iterations 20000 --warmup 1000
 # Restart the API immediately before this command for the documented cold definition.
-uv run --group bench python benchmarks/query_bench.py --repeats 20
-uv run python benchmarks/cleanup.py --run-id <run-id>
+uv run --group bench python -m benchmarks.query_bench --repeats 20
+uv run python -m benchmarks.cleanup --run-id <run-id>
 unset TRACEPILOT_API_KEY
 ```
 

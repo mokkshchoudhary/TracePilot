@@ -7,6 +7,7 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -71,8 +72,11 @@ def main() -> int:
             start_bytes = cur.fetchone()[0]
         baseline_size = start_bytes
         started = time.monotonic()
+        # Write Locust output to a file: an unread PIPE fills up and blocks Locust forever.
+        log_path = Path(tempfile.gettempdir()) / f"tracepilot-locust-{run_id}.log"
+        log_file = log_path.open("w", encoding="utf-8")
         proc = subprocess.Popen(  # noqa: S603
-            command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            command, env=env, stdout=log_file, stderr=subprocess.STDOUT, text=True
         )
         while proc.poll() is None:
             time.sleep(1)
@@ -83,7 +87,8 @@ def main() -> int:
                 proc.terminate()
                 proc.wait(timeout=10)
                 break
-        output = proc.stdout.read() if proc.stdout else ""
+        log_file.close()
+        output = log_path.read_text(encoding="utf-8", errors="replace")
         elapsed = time.monotonic() - started
         with db.cursor() as cur:
             cur.execute("select version()")

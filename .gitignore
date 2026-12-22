@@ -50,3 +50,4 @@ apps/web/next-env.d.ts
 # Tool caches created inside the workspace
 .tmp/
 .uv-cache/
+benchmarks/.locust-current*

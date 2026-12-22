@@ -1,0 +1,20 @@
+{
+  "git_commit": "5516aa1ce4fb46b76fb29f1e1c3791398ab7a0df",
+  "hardware": {
+    "cores": 16,
+    "cpu_model": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD",
+    "os": "Windows-11-10.0.26300-SP0",
+    "ram_bytes": 34204606464
+  },
+  "software": {
+    "packages": {
+      "fastapi": "0.168.4",
+      "locust": "2.48.0",
+      "psycopg": "3.3.10",
+      "sqlalchemy": "2.1.10",
+      "uvicorn": "0.58.0"
+    },
+    "postgresql": "PostgreSQL 17.10 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+    "python": "3.12.13 (main, Mar 20 2026, 00:36:00) [MSC v.1944 64 bit (AMD64)]"
+  }
+}
