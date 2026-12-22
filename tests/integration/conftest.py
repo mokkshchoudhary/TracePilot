@@ -86,6 +86,7 @@ def client(database_url):
         )
         project_id = project.id
     app = create_app()
+    app.state.db_session_factory = factory
 
     def override():
         with factory() as db:
@@ -117,6 +118,9 @@ def evaluation_worker(database_url, monkeypatch):
 
     get_settings.cache_clear()
     from tracepilot_api.worker import celery_app
+
+    # The module may already be imported (e.g. by /metrics) with another broker: rebind it.
+    celery_app.conf.broker_url = redis_url
 
     worker = subprocess.Popen(
         [

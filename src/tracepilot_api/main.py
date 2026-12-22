@@ -1,7 +1,10 @@
-from fastapi import FastAPI
+import time
+
+from fastapi import FastAPI, Request, Response
 
 from tracepilot_api.config import Settings, get_settings
 from tracepilot_api.errors import install_error_handlers
+from tracepilot_api.metrics import DROPPED, HTTP_DURATION, HTTP_REQUESTS, scrape
 from tracepilot_api.routes.alerts import router as alerts_router
 from tracepilot_api.routes.analytics import router as analytics_router
 from tracepilot_api.routes.datasets import router as datasets_router
@@ -24,6 +27,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.db_session_factory = make_session_factory(chosen)
     install_error_handlers(app)
+
+    @app.middleware("http")
+    async def collect_http_metrics(request: Request, call_next):
+        started = time.perf_counter()
+        response = await call_next(request)
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        status_class = f"{response.status_code // 100}xx"
+        if status_class not in {"2xx", "3xx", "4xx", "5xx"}:
+            status_class = "5xx"
+        method = (
+            request.method
+            if request.method in {"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"}
+            else "OTHER"
+        )
+        HTTP_REQUESTS.labels(method, route, status_class).inc()
+        HTTP_DURATION.labels(method, route).observe(time.perf_counter() - started)
+        return response
+
+    if chosen.metrics_enabled:
+
+        @app.get("/metrics", include_in_schema=False)
+        def metrics():
+            return Response(
+                scrape(app.state.db_session_factory, chosen),
+                media_type="text/plain; version=0.0.4; charset=utf-8",
+            )
 
     class BodyLimitMiddleware:
         def __init__(self, inner):
@@ -74,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         @staticmethod
         async def _too_large(send):
+            DROPPED.labels("body_too_large").inc()
             import json
 
             body = json.dumps(

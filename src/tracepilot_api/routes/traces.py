@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import re
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from tracepilot_api.db import get_db
 from tracepilot_api.errors import ApiError
+from tracepilot_api.metrics import INGEST_DURATION, INGEST_SPANS, INGEST_TRACES
 from tracepilot_api.models import Project, Span, Trace, TraceSnapshot
 from tracepilot_api.schemas import (
     IngestResult,
@@ -102,7 +104,15 @@ async def create_trace(
     db: Session = Depends(get_db),  # noqa: B008
     project_id: uuid.UUID = Depends(require_project_write),  # noqa: B008
 ):
-    created = ingest(db, project_id, payload)
+    started = time.perf_counter()
+    try:
+        created = ingest(db, project_id, payload)
+    except ApiError as exc:
+        INGEST_TRACES.labels("single", "conflict" if exc.status == 409 else "invalid").inc()
+        raise
+    INGEST_TRACES.labels("single", "created" if created else "duplicate").inc()
+    INGEST_SPANS.labels("single").inc(len(payload.spans))
+    INGEST_DURATION.labels("single").observe(time.perf_counter() - started)
     response.status_code = 201 if created else 200
     return IngestResult(trace_id=payload.trace_id, created=created)
 

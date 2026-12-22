@@ -24,6 +24,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("TRACEPILOT_ALLOWED_ORIGINS", "ALLOWED_ORIGINS"),
     )
     redis_url: str = "redis://127.0.0.1:6379/0"
+    metrics_enabled: bool = Field(default=True, validation_alias="TRACEPILOT_METRICS_ENABLED")
     provider_concurrency: str = "mock=8,openai=2,ollama=2"
     otlp_grace_seconds: int = 30
     otlp_max_staged_spans_per_project: int = 200_000

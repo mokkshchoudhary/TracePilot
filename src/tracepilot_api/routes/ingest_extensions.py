@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 import uuid
 import zlib
 from datetime import UTC, datetime, timedelta
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from tracepilot_api.db import get_db
 from tracepilot_api.errors import ApiError
+from tracepilot_api.metrics import DROPPED, INGEST_DURATION, INGEST_SPANS, INGEST_TRACES
 from tracepilot_api.models import OtlpStagedSpan, Trace
 from tracepilot_api.schemas import SpanIn, TraceIn
 from tracepilot_api.security import require_project_write
@@ -50,6 +52,7 @@ async def create_trace_batch(
     db: Session = Depends(get_db),  # noqa: B008
     project_id: uuid.UUID = Depends(require_project_write),  # noqa: B008
 ):
+    started = time.perf_counter()
     try:
         envelope = json.loads(await request.body())
     except (ValueError, UnicodeDecodeError):
@@ -75,6 +78,8 @@ async def create_trace_batch(
                     "error_code": None,
                 }
             )
+            INGEST_TRACES.labels("batch", "created" if created else "duplicate").inc()
+            INGEST_SPANS.labels("batch").inc(len(payload.spans))
         except ApiError as exc:
             trace_id = (
                 raw.get("trace_id")
@@ -84,10 +89,13 @@ async def create_trace_batch(
                 else None
             )
             if exc.status == 409:
+                INGEST_TRACES.labels("batch", "conflict").inc()
                 results.append({"trace_id": trace_id, "status": "conflict", "error_code": exc.code})
             else:
+                INGEST_TRACES.labels("batch", "invalid").inc()
                 results.append({"trace_id": trace_id, "status": "invalid", "error_code": exc.code})
         except ValidationError:
+            INGEST_TRACES.labels("batch", "invalid").inc()
             trace_id = (
                 raw.get("trace_id")
                 if isinstance(raw, dict)
@@ -98,6 +106,7 @@ async def create_trace_batch(
             results.append(
                 {"trace_id": trace_id, "status": "invalid", "error_code": "invalid_trace"}
             )
+    INGEST_DURATION.labels("batch").observe(time.perf_counter() - started)
     return {"results": results}
 
 
@@ -435,6 +444,7 @@ async def create_otlp_traces(
                 from tracepilot_api.config import get_settings
 
                 if total >= get_settings().otlp_max_staged_spans_per_project:
+                    DROPPED.labels("otlp_staging_full").inc()
                     raise ApiError(429, "staging_full", "OTLP staging capacity is full.")
                 trace_count = (
                     db.scalar(
@@ -448,6 +458,7 @@ async def create_otlp_traces(
                     or 0
                 )
                 if trace_count >= 100:
+                    DROPPED.labels("span_limit").inc()
                     db.execute(
                         update(OtlpStagedSpan)
                         .where(
@@ -474,6 +485,19 @@ async def create_otlp_traces(
                 if not inserted:
                     continue
     finalize_staged(db, project_id=project_id, max_traces=10)
+    INGEST_TRACES.labels("otlp", "rejected" if rejected else "created").inc()
+    INGEST_SPANS.labels("otlp").inc(
+        max(
+            0,
+            sum(
+                len(scope.spans)
+                for resource in message.resource_spans
+                for scope in resource.scope_spans
+            )
+            - rejected,
+        )
+    )
+    INGEST_DURATION.labels("otlp").observe(0)
     response = ExportTraceServiceResponse()
     if rejected:
         response.partial_success.rejected_spans = rejected

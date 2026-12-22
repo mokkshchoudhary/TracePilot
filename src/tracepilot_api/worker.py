@@ -1,9 +1,13 @@
 """Celery worker. On Windows use ``--pool=solo`` (or threads); Docker uses prefork."""
 
+import logging
+
 from celery import Celery
 from celery.signals import worker_ready
 
 from tracepilot_api.config import get_settings
+
+log = logging.getLogger("tracepilot.worker")
 
 settings = get_settings()
 celery_app = Celery("tracepilot", broker=settings.redis_url, backend=None)
@@ -20,9 +24,33 @@ celery_app.conf.update(
 
 @celery_app.task(name="tracepilot.execute_item", acks_late=True, reject_on_worker_lost=True)
 def execute_item(item_id: str):
+    from redis import Redis
+
     from tracepilot_api.jobs import execute_item as run
 
-    return run(item_id)
+    try:
+        outcome = run(item_id)
+        status = (
+            "retried"
+            if outcome.get("retry")
+            else "skipped"
+            if outcome.get("skipped")
+            else "failed"
+            if outcome.get("failed")
+            else "succeeded"
+        )
+    except Exception:
+        status = "failed"
+        raise
+    finally:
+        # Redis counters are durable across API and worker processes.
+        try:
+            Redis.from_url(settings.redis_url, socket_timeout=0.5).incr(
+                f"tracepilot:metrics:jobs:evaluation_item:{status}"
+            )
+        except Exception:
+            log.debug("Could not persist job metrics counter")
+    return outcome
 
 
 @worker_ready.connect
