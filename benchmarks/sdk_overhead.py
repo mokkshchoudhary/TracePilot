@@ -15,6 +15,12 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--iterations", type=int, default=20_000)
     p.add_argument("--warmup", type=int, default=1_000)
+    p.add_argument(
+        "--flush-every",
+        type=int,
+        default=500,
+        help="drain the queue (untimed) every N calls so none are dropped; 0 never drains",
+    )
     a = p.parse_args()
     transport = httpx.MockTransport(lambda request: httpx.Response(201, json={"created": True}))
     client = TracePilot(
@@ -39,7 +45,9 @@ def main() -> int:
         instrumented()
     client.flush(10)
     samples = []
-    for _ in range(a.iterations):
+    for i in range(a.iterations):
+        if a.flush_every and i % a.flush_every == 0:
+            client.flush(30)
         start = time.perf_counter_ns()
         plain()
         base = time.perf_counter_ns() - start
@@ -50,7 +58,11 @@ def main() -> int:
     client.flush(30)
     stats = client.stats()
     raw = {
-        "config": {"iterations": a.iterations, "warmup_iterations": a.warmup},
+        "config": {
+            "iterations": a.iterations,
+            "warmup_iterations": a.warmup,
+            "flush_every": a.flush_every,
+        },
         "added_time_us": {
             "p50": percentile(samples, 50),
             "p95": percentile(samples, 95),
@@ -68,9 +80,10 @@ def main() -> int:
         + "\n".join(
             f"| Added time {key} | {value:.3f} µs |" for key, value in raw["added_time_us"].items()
         )
-        + "\n",
+        + f"\n\nTraces dropped because the queue was full: {stats['dropped_queue_full']:,} "
+        f"of {a.iterations + a.warmup:,}.\n",
     )
-    print(f"Results written to {out}")
+    print(f"Results written to {out}; dropped {stats['dropped_queue_full']} traces")
     return 0
 
 

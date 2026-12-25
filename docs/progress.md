@@ -34,9 +34,9 @@ All seven milestones are implemented and locally verified. The open items are li
 
 ### Benchmarks (measured; details in `benchmarks/REPORT.md`)
 
-- Scale: **1,003,216 span events committed from 100 concurrent clients**, 1,532 persisted spans/s, 0 errors, 0 stored duplicates (1,438 idempotent re-sends answered 200). p95 was 1,100 ms because the server was saturated.
+- Scale: **1,003,216 span events committed from 100 concurrent clients**, 1,532 persisted spans/s, 0 errors, 0 stored duplicates (1,438 re-sends, inferred as attempted minus committed). p95 was 1,100 ms because the server was saturated.
 - Measured optimisation, same workload: 4 API workers instead of 1 raised throughput from **702 to 1,591 spans/s (2.27x)** and cut p95 from 950 to 510 ms.
-- SDK added time: p95 **0.16 ms**. Dashboard queries: worst warm p95 **75.6 ms** on 1.49 M spans.
+- SDK added time: p95 **0.13 to 0.16 ms** over three runs with no dropped traces (re-measured 2026-12-25; the original run dropped 16,063 traces without saying so). Dashboard queries: worst warm p95 **75.6 ms** on 1.49 M spans.
 - Against the goals: 1,000 spans/s met (with 4 workers); SDK p95 < 5 ms met; query p95 < 500 ms met; zero duplicates met. **Ingestion p95 < 100 ms is met only at light load (70 ms at 2 clients), not under saturation.**
 
 ### Bugs found and fixed during final acceptance

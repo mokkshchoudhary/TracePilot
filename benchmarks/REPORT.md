@@ -1,4 +1,4 @@
-# Benchmark engineering report (2026-12-22)
+# Benchmark engineering report (2026-12-22, corrected 2026-12-25)
 
 All numbers below were **measured on one developer laptop** with the commands shown. They are not projections, and they should not be extrapolated to other hardware. Raw data for every run is in `benchmarks/results/<timestamp>-<profile>/` (`raw.json`, `environment.json`, `summary.md`).
 
@@ -28,15 +28,19 @@ All numbers below were **measured on one developer laptop** with the commands sh
 | Comparison B (`20261222T114002Z-scale`) | 40 users, 120 s, **4 API workers** | 15,401 traces / 195,372 spans | **1,591** | 290 / 510 / 640 ms | 0 | 0 / 0 |
 | Scale (`20261222T115142Z-scale`) | **100 users**, 4 API workers, stopped at the 1,000,000-span cap | 79,223 traces / **1,003,216 spans** | **1,532** | 780 / 1,100 / 1,300 ms | 0 | 0 / 0 |
 
-The scale run sent 80,661 requests. 1,438 of them were deliberate idempotent re-sends, all answered 200. Reconciliation against PostgreSQL found 0 stored duplicate traces and 0 duplicate span rows.
+The scale run sent 80,661 requests. The other 1,438 are counted as idempotent re-sends. That number is attempted minus committed, not a separate count of 200 responses; no request failed. Reconciliation against PostgreSQL found 0 stored duplicate traces and 0 duplicate span rows.
 
-### SDK overhead (`20261222T115206Z-sdk`)
+### SDK overhead (`20261225T174225Z-sdk`, `20261225T174238Z-sdk`, `20261225T174251Z-sdk`)
 
-20,000 measured calls after 1,000 warm-up calls. Each call is a traced function with two nested spans, compared with the same function uninstrumented. A no-network transport is used, so only the synchronous enqueue cost is measured.
+20,000 measured calls after 1,000 warm-up calls. Each call is a traced function with two nested spans, compared with the same function uninstrumented. A no-network transport is used, so only the synchronous enqueue cost is measured. The queue is drained every 500 calls, outside the timed section.
 
-| p50 | p95 | p99 | mean |
-| --- | --- | --- | --- |
-| 52.8 µs | 161.8 µs | 707.3 µs | 157.0 µs |
+| Run | p50 | p95 | p99 | mean | Dropped traces |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 50.6 µs | 157.7 µs | 550.4 µs | 145.0 µs | 0 of 21,000 |
+| 2 | 46.8 µs | 132.5 µs | 295.4 µs | 119.0 µs | 0 of 21,000 |
+| 3 | 45.9 µs | 162.9 µs | 424.3 µs | 118.9 µs | 0 of 21,000 |
+
+**Correction:** the first version of this report quoted p95 161.8 µs from `20261222T115206Z-sdk` without saying that the run dropped 16,063 traces. It called the function in a tight loop, faster than the background sender could empty the 1,000-trace queue, so most calls took the queue-full path. The result was close to the runs above, but it did not measure what it claimed to. The drops themselves are the documented behaviour: when the queue is full the SDK discards telemetry and never blocks the application.
 
 ### Dashboard query latency (`20261222T115231Z-query`)
 
@@ -56,10 +60,10 @@ Populated dataset: 117,919 traces and 1,492,788 span events in one project. Cold
 | Goal | Result on this machine |
 | --- | --- |
 | 1,000 persisted spans/s | **Met with 4 API workers**: 1,591 spans/s (40 users) and 1,532 spans/s (100 users). **Not met with 1 worker** (702 spans/s). |
-| SDK p95 below 5 ms | **Met**: 0.16 ms. |
+| SDK p95 below 5 ms | **Met**: 0.13 to 0.16 ms over three runs with no dropped traces. |
 | Ingestion p95 below 100 ms | **Met only at light load** (smoke: 70 ms). **Not met under saturation**: 510 ms at 40 users and 1,100 ms at 100 users. These loads exceed the server's capacity on this laptop, so requests queue. |
 | Dashboard query p95 below 500 ms | **Met**: worst warm p95 is 75.6 ms on 1.49 M spans. |
-| Zero persisted duplicates on retry | **Met**: 0 stored duplicate traces and spans after thousands of re-sends. |
+| Zero persisted duplicates on retry | **Met**: 0 stored duplicate traces and spans after about 1,400 re-sends. A database uniqueness constraint on project and trace ID guarantees this; the benchmark confirms it. |
 
 ## Measured optimisation
 
@@ -69,7 +73,7 @@ Populated dataset: 117,919 traces and 1,492,788 span events in one project. Cold
 
 ## Bottlenecks and constraints observed
 
-- With one worker, the API process is CPU-bound: one Python process does request validation, tree checks, digest computation and ORM inserts. Adding processes scaled throughput almost linearly up to 4.
+- With one worker, the API process is CPU-bound: one Python process does request validation, tree checks, digest computation and ORM inserts. Going from 1 to 4 processes gave 2.27× the throughput, about 57% of perfect scaling. The load generator, PostgreSQL and Docker Desktop's VM compete for the same cores.
 - At 100 users, throughput stayed about the same as at 40 users (1,532 vs 1,591 spans/s) while latency rose. This is queueing, not failure. The load generator, Docker Desktop's VM, PostgreSQL and the API all share the same 8 cores.
 - PostgreSQL ran inside Docker Desktop's WSL 2 VM with default settings, untuned.
 - With more than one worker, Prometheus counters are per process, because multiprocess mode is not configured. This is noted in `docs/monitoring.md` and `benchmarks/compose.bench.yaml`.
@@ -80,6 +84,7 @@ Populated dataset: 117,919 traces and 1,492,788 span events in one project. Cold
 - The span cap was recorded but not enforced. The runner now stops at the cap and records `stop_reason`.
 - Benchmark payloads used epoch-era timestamps, so the scheduler's 30-day retention deleted rows during runs. Runs are now anchored one hour before start. The two affected runs (`20261222T113057Z`, `20261222T113323Z`) are kept and marked superseded in their summaries.
 - The `duplicates` field counted idempotent re-sends. The runner now reports re-sends and SQL-verified stored duplicates separately.
+- The SDK benchmark overflowed its own queue without reporting it (found on 2026-12-25). It now drains the queue between batches and prints the number of dropped traces.
 
 ## Exact commands
 
