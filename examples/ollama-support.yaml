@@ -1,0 +1,27 @@
+# Real-model gate: same prompts and quality thresholds as tracepilot.yaml.example, run on a local Ollama model.
+# The server and worker need TRACEPILOT_ENABLE_LIVE_PROVIDERS=true. See docs/real-model-comparison.md.
+dataset: support-v1
+baseline: support-v1
+candidate: support-v3
+provider: ollama
+models: ["qwen2.5:1.5b"]
+params:
+  temperature: 0
+  max_tokens: 256
+  tools:
+    - type: function
+      function:
+        name: orders.lookup
+        description: Look up a synthetic order by its ID.
+        parameters:
+          type: object
+          properties:
+            order_id: {type: string}
+          required: [order_id]
+evaluators:
+  - {name: task_completion, version: "1", config: {}}
+thresholds:
+  min_task_completion: 0.90
+  max_error_rate: 0.05
+  max_p95_latency_ms: 30000 # laptop CPU inference; the mock gate uses 3000
+  max_quality_drop: 0.02

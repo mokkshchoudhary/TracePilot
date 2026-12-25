@@ -1,0 +1,191 @@
+{
+  "arms": [
+    {
+      "arm": "support-v1|qwen2.5:1.5b",
+      "metrics": {
+        "cases": 210,
+        "cost": 0.0,
+        "error_rate": 0.0,
+        "latency_p95_ms": 8592.219599999997,
+        "quality_mean": 0.861904761904762,
+        "scored": 210,
+        "task_completion": 0.861904761904762
+      }
+    },
+    {
+      "arm": "support-v3|qwen2.5:1.5b",
+      "metrics": {
+        "cases": 210,
+        "cost": 0.0,
+        "error_rate": 0.0,
+        "latency_p95_ms": 8624.134899999995,
+        "quality_mean": 0.5785714285714286,
+        "scored": 210,
+        "task_completion": 0.5785714285714286
+      }
+    }
+  ],
+  "config": {
+    "baseline": "support-v1",
+    "candidate": "support-v3",
+    "dataset": "support-v1",
+    "evaluators": [
+      {
+        "config": {},
+        "name": "task_completion",
+        "version": "1"
+      },
+      {
+        "config": {},
+        "name": "tool_arguments",
+        "version": "1"
+      }
+    ],
+    "models": [
+      "qwen2.5:1.5b"
+    ],
+    "params": {
+      "max_tokens": 256,
+      "temperature": 0,
+      "tools": [
+        {
+          "function": {
+            "description": "Look up a synthetic order by its ID.",
+            "name": "orders.lookup",
+            "parameters": {
+              "properties": {
+                "order_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "order_id"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "function"
+        }
+      ]
+    },
+    "provider": "ollama",
+    "seed": 1234,
+    "thresholds": {
+      "max_error_rate": 0.05,
+      "max_p95_latency_ms": 30000,
+      "max_quality_drop": 0.02,
+      "min_task_completion": 0.9
+    }
+  },
+  "exit_code": 1,
+  "experiment_id": "f00cab20-ef09-4f0b-a949-86795889f2df",
+  "gates": [
+    {
+      "actual": 0.5785714285714286,
+      "name": "min_task_completion",
+      "result": "fail",
+      "threshold": 0.9
+    },
+    {
+      "actual": 0.0,
+      "name": "max_error_rate",
+      "result": "pass",
+      "threshold": 0.05
+    },
+    {
+      "actual": 8624.134899999995,
+      "name": "max_p95_latency_ms",
+      "result": "pass",
+      "threshold": 30000
+    },
+    {
+      "actual": 0.2833333333333333,
+      "name": "max_quality_drop",
+      "result": "fail",
+      "threshold": 0.02
+    }
+  ],
+  "missing": [],
+  "pair": {
+    "improved_case_ids": [
+      "support-0012",
+      "support-0034",
+      "support-0122",
+      "support-0166",
+      "support-0210"
+    ],
+    "matched": 210,
+    "matched_cases": 210,
+    "quality_delta": -0.2833333333333333,
+    "regressed_case_ids": [
+      "support-0002",
+      "support-0004",
+      "support-0006",
+      "support-0010",
+      "support-0011",
+      "support-0014",
+      "support-0016",
+      "support-0018",
+      "support-0020",
+      "support-0022",
+      "support-0026",
+      "support-0030",
+      "support-0035",
+      "support-0038",
+      "support-0042",
+      "support-0044",
+      "support-0046",
+      "support-0050",
+      "support-0051",
+      "support-0054",
+      "support-0058",
+      "support-0060",
+      "support-0062",
+      "support-0064",
+      "support-0066",
+      "support-0074",
+      "support-0075",
+      "support-0082",
+      "support-0083",
+      "support-0086",
+      "support-0088",
+      "support-0090",
+      "support-0094",
+      "support-0095",
+      "support-0098",
+      "support-0102",
+      "support-0106",
+      "support-0110",
+      "support-0114",
+      "support-0118",
+      "support-0126",
+      "support-0130",
+      "support-0131",
+      "support-0134",
+      "support-0135",
+      "support-0138",
+      "support-0140",
+      "support-0142",
+      "support-0146",
+      "support-0150",
+      "support-0152",
+      "support-0154",
+      "support-0158",
+      "support-0170",
+      "support-0174",
+      "support-0178",
+      "support-0182",
+      "support-0186",
+      "support-0190",
+      "support-0194",
+      "support-0196",
+      "support-0198",
+      "support-0202",
+      "support-0204",
+      "support-0206"
+    ],
+    "task_completion_delta": -0.2833333333333333,
+    "unmatched_baseline": 0,
+    "unmatched_candidate": 0
+  }
+}

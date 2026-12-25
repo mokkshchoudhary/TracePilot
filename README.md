@@ -12,6 +12,8 @@ TracePilot is a local, self-hostable developer workspace for tracing and evaluat
 
 Screenshots show the [read-only demo](docs/demo.md), which contains synthetic data only.
 
+The demo uses a simulated model. In a [run on a real local model](docs/real-model-comparison.md) (`qwen2.5:1.5b`, 210 synthetic cases), the gate failed a weaker prompt: task completion fell from 86% to 58%.
+
 ## Architecture
 
 ```text

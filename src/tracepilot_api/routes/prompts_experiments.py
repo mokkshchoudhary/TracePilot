@@ -970,12 +970,9 @@ def get_experiment(
     return _experiment_out(db, _exp(db, principal.project_id, experiment_id))
 
 
-def _case_arm_rows(db, arm):
-    return db.execute(
-        select(RunItem, RunResult)
-        .outerjoin(RunResult, RunResult.run_item_id == RunItem.id)
-        .where(RunItem.run_id == arm.run_id)
-        .order_by(RunItem.position)
+def _arm_items(db, arm):
+    return db.scalars(
+        select(RunItem).where(RunItem.run_id == arm.run_id).order_by(RunItem.position)
     ).all()
 
 
@@ -1170,7 +1167,7 @@ def export_json(
     arms = _arms(db, exp)
     rows = []
     for a in arms:
-        for item, _ in _case_arm_rows(db, a):
+        for item in _arm_items(db, a):
             rs = db.scalars(select(RunResult).where(RunResult.run_item_id == item.id)).all()
             scores = [float(x.score) for x in rs if x.score is not None and not x.skipped]
             tc = [float(x.score) for x in rs if x.name == "task_completion" and x.score is not None]

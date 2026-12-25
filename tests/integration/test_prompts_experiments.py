@@ -708,6 +708,9 @@ def test_experiment_export_and_isolation(client, evaluation_worker):
     csv_response = api.get(f"/v1/experiments/{created['id']}/export.csv", headers=headers)
     assert csv_response.status_code == 200
     assert "'=cmd" in csv_response.text
+    exported = api.get(f"/v1/experiments/{created['id']}/export.json", headers=headers).json()
+    ids = [row["external_id"] for row in exported["items"]]
+    assert ids and len(ids) == len(set(ids))
     other_key = None
     with factory.begin() as db:
         from tracepilot_api.models import ApiKey, Organization, Project

@@ -1,4 +1,4 @@
-"""Ollama chat adapter; verified against local fixtures, not live services."""
+"""Ollama chat adapter. Tests use local fixtures; docs/real-model-comparison.md has a real run."""
 
 from __future__ import annotations
 

@@ -48,7 +48,7 @@ All seven milestones are implemented and locally verified. The open items are li
 
 ## Not verified / limitations
 
-- Live providers (OpenAI-compatible, Ollama) were exercised only against local HTTP fixtures, never against live services.
+- The OpenAI-compatible provider was exercised only against local HTTP fixtures. Ollama was run for real on 2026-12-25: see [the real-model comparison](real-model-comparison.md).
 - The Terraform example is validated (`fmt`, `init -backend=false`, `validate`) but has never been applied; no live deployment exists.
 - Prometheus counters are per process when the API runs with several workers (no multiprocess mode).
 - Celery workers on Windows hosts use `--pool=solo`; containers use prefork.
@@ -71,6 +71,19 @@ An earlier version of this ledger said the GitHub Actions runs could not be chec
 **Result:** run [51063198986](https://github.com/mokkshchoudhary/TracePilot/actions/runs/51063198986) on commit `883ea72` passed all four jobs on GitHub's Ubuntu runners: `python` (433 passed, 87% coverage), `web` (46 passed, build), `gate` (good prompt exits 0, weak prompt exits 1, missing dataset exits 2) and `e2e` (7 passed).
 
 `setup.ps1` (twice), `start.ps1`, `seed.ps1`, `smoke.ps1`, `shutdown.ps1` and `validate.ps1 -SkipE2E` (11 steps) were each run on Windows from a fresh copy in an isolated Compose project, and all exited 0.
+
+## Follow-up on 2026-12-25
+
+| Problem | Fix |
+| --- | --- |
+| A run could stay `running` forever when two workers finished its last items together, or when a queued experiment was cancelled. | The run row is locked and items are counted in SQL before closing. |
+| The worker accepted only the mock provider. | It also runs local Ollama models when enabled. |
+| A real model would have been sent the expected answer, and `required_fields` gave full marks to prose. | Both fixed before the real run. |
+| A dropped Redis connection failed an item for good. | It is retried. |
+| The experiment export listed a case once per evaluator, so rows were duplicated. | One row per case. |
+| The SDK benchmark had dropped traces without saying so. | Re-measured with no drops; the report explains the change. |
+
+The suite now has 442 Python tests. The real run is described in [the real-model comparison](real-model-comparison.md).
 
 ## Next unfinished action
 

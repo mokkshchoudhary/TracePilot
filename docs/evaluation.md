@@ -30,4 +30,4 @@ Version 1 includes relevance, groundedness, completeness, instruction-following,
 
 ## Current boundaries
 
-This package has no API, persistence, worker, or live model adapters. It validates and scores in-memory cases. The application layer is responsible for immutable dataset snapshots, job records, access control, and storage. Paid providers and live judge calls are not implemented here.
+This package has no API, persistence, or worker. It validates and scores in-memory cases, and contains the mock, Ollama and OpenAI-compatible adapters. The worker can run the mock and, when enabled, Ollama. The application layer is responsible for immutable dataset snapshots, job records, access control, and storage. Paid providers and live judge calls are not implemented here.
