@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from tracepilot_api.db import get_db
 from tracepilot_api.errors import ApiError
-from tracepilot_api.jobs import dispatch_item
+from tracepilot_api.jobs import _finish, dispatch_item
 from tracepilot_api.models import (
     Dataset,
     DatasetSnapshot,
@@ -1150,6 +1150,7 @@ def cancel_experiment(
             db.query(RunItem).filter(RunItem.run_id == run.id, RunItem.status == "queued").update(
                 {"status": "cancelled", "finished_at": datetime.now(UTC)}, synchronize_session=False
             )
+            _finish(db, run)
     db.commit()
     return _experiment_out(db, exp)
 

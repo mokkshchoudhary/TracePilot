@@ -286,6 +286,46 @@ def test_permanent_provider_failure_fails_once_and_retry_failed_resets(
     assert retried_final["status"] == "succeeded"
 
 
+def test_two_workers_finishing_the_last_items_together_close_the_run(client, monkeypatch):
+    api, key, project_id, factory = client
+    snapshot = _snapshot(factory, project_id)
+    from tracepilot_api.jobs import _finish
+    from tracepilot_api.routes import runs as run_routes
+
+    monkeypatch.setattr(run_routes, "dispatch_item", lambda _item_id: None)
+    created = api.post("/v1/runs", headers=_headers(key), json=_request(snapshot.id)).json()
+    run_id = uuid.UUID(created["id"])
+    with factory.begin() as db:
+        items = db.scalars(select(RunItem).where(RunItem.run_id == run_id)).all()
+        for item in items:
+            item.status = "succeeded"
+        last = [item.id for item in items[-2:]]
+        for item in items[-2:]:
+            item.status = "running"
+
+    def finish_item(db, item_id):
+        db.get(RunItem, item_id).status = "succeeded"
+        _finish(db, db.get(EvaluationRun, run_id))
+
+    def second_worker():
+        with factory.begin() as db:
+            finish_item(db, last[1])
+
+    with ThreadPoolExecutor(1) as pool:
+        with factory.begin() as db:
+            finish_item(db, last[0])
+            # The second worker overlaps this open transaction, so it cannot see last[0] finish.
+            other = pool.submit(second_worker)
+            time.sleep(0.5)
+        other.result(timeout=10)
+
+    with factory() as db:
+        run = db.get(EvaluationRun, run_id)
+        assert run.status == "succeeded"
+        assert run.succeeded == len(items)
+        assert run.finished_at is not None
+
+
 def test_cancel_queued_run_marks_items_cancelled_without_results(
     client, evaluation_worker, monkeypatch
 ):

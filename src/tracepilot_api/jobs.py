@@ -223,12 +223,23 @@ def _result_key(run: EvaluationRun, external_id: str, kind: str, name: str, vers
 
 
 def _finish(db, run: EvaluationRun) -> None:
-    items = list(db.scalars(select(RunItem).where(RunItem.run_id == run.id)))
-    run.total_cases = len(items)
-    run.succeeded = sum(i.status == "succeeded" for i in items)
-    run.failed = sum(i.status == "failed" for i in items)
-    run.cancelled = sum(i.status == "cancelled" for i in items)
-    run.skipped = sum(i.status == "skipped" for i in items) + (
+    # Lock the run: two workers ending the last two items would otherwise each count the other's
+    # item as still running, and nothing would ever close the run.
+    db.flush()
+    db.refresh(run, with_for_update=True)
+    counts: dict[str, int] = {
+        status: count
+        for status, count in db.execute(
+            select(RunItem.status, func.count())
+            .where(RunItem.run_id == run.id)
+            .group_by(RunItem.status)
+        )
+    }
+    run.total_cases = sum(counts.values())
+    run.succeeded = counts.get("succeeded", 0)
+    run.failed = counts.get("failed", 0)
+    run.cancelled = counts.get("cancelled", 0)
+    run.skipped = counts.get("skipped", 0) + (
         db.scalar(
             select(func.count())
             .select_from(RunResult)
@@ -237,11 +248,11 @@ def _finish(db, run: EvaluationRun) -> None:
         )
         or 0
     )
-    if all(i.status in {"succeeded", "failed", "cancelled", "skipped"} for i in items):
+    if counts.keys() <= {"succeeded", "failed", "cancelled", "skipped"}:
         if run.cancel_requested_at:
             run.status = "cancelled"
         else:
-            run.status = "failed" if run.failed == len(items) and items else "succeeded"
+            run.status = "failed" if counts and run.failed == run.total_cases else "succeeded"
         run.finished_at = datetime.now(UTC)
     else:
         run.status = "running"

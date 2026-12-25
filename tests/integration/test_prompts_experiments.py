@@ -662,6 +662,26 @@ def test_slow_three_thousand_real_worker_items(client, evaluation_worker):
         assert count == 3000
 
 
+def test_cancelling_a_queued_experiment_closes_it(client, monkeypatch):
+    api, key, project_id, factory = client
+    load_synthetic(project_id, factory=factory)
+    seed_demo_prompts(project_id, factory)
+    from tracepilot_api.routes import prompts_experiments as routes
+
+    monkeypatch.setattr(routes, "dispatch_item", lambda _item_id: None)
+    created = api.post(
+        "/v1/experiments",
+        headers=_headers(key),
+        json={"dataset": "support-smoke-v1", "prompts": ["support@1", "support@2"]},
+    )
+    assert created.status_code == 202, created.text
+    cancelled = api.post(
+        f"/v1/experiments/{created.json()['id']}/cancel", headers=_headers(key)
+    ).json()
+    assert cancelled["status"] == "cancelled"
+    assert [arm["cancelled"] for arm in cancelled["arms"]] == [24, 24]
+
+
 def test_cli_request_body_with_null_optionals_is_accepted(client):
     """The CLI sends null for evaluators/judge_rubrics/spending_limit; the API must accept it."""
     api, key, project_id, factory = client
