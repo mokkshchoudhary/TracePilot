@@ -56,6 +56,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       TRACEPILOT_ALLOWED_ORIGINS: http://127.0.0.1:${TRACEPILOT_WEB_PORT:-3000},http://localhost:${TRACEPILOT_WEB_PORT:-3000}
       TRACEPILOT_COOKIE_SECURE: auto
+      TRACEPILOT_ENABLE_LIVE_PROVIDERS: ${TRACEPILOT_ENABLE_LIVE_PROVIDERS:-false}
+      TRACEPILOT_OLLAMA_URL: ${TRACEPILOT_OLLAMA_URL:-http://host.docker.internal:11434}
     depends_on:
       db:
         condition: service_healthy

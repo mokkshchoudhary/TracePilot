@@ -3,6 +3,7 @@ from dataclasses import replace
 from tracepilot_eval.cases import Document, EvaluationCase, ExpectedTool
 from tracepilot_eval.evaluators import EvalResult, aggregate, get
 from tracepilot_eval.evaluators import list as list_evaluators
+from tracepilot_eval.providers._common import messages_for
 from tracepilot_eval.providers.mock import CandidateOutput, CandidateToolCall
 
 
@@ -80,3 +81,28 @@ def test_catastrophic_pattern_is_skipped_with_bounded_timeout():
         case, output, {"pattern": "^(a|aa)+$", "timeout_seconds": 0.02}
     )
     assert result.skipped and result.skip_reason == "pattern_timeout"
+
+
+def test_provider_messages_do_not_include_answer_key_or_expected_tools():
+    case, _, _, _ = fixtures("required_fields")
+    case = replace(
+        case,
+        reference_answer={"private_answer_key": "secret-answer"},
+        expected_tools=(ExpectedTool("private.tool", {"secret_argument": "secret-tool"}),),
+    )
+    messages = messages_for(case, "answer safely")
+    assert "secret-answer" not in messages[1]["content"]
+    assert "secret-tool" not in messages[1]["content"]
+    assert "reference_answer" not in messages[1]["content"]
+    assert "expected_tools" not in messages[1]["content"]
+    assert "documents" in messages[1]["content"]
+
+
+def test_required_fields_scores_json_text_without_reference_fallback():
+    case, _, _, _ = fixtures("required_fields")
+    evaluator = get("required_fields")
+    assert evaluator.evaluate(case, CandidateOutput("prose", []), {"fields": ["id"]}).score == 0
+    assert (
+        evaluator.evaluate(case, CandidateOutput('{"id":"SYN-1"}', []), {"fields": ["id"]}).score
+        == 1
+    )

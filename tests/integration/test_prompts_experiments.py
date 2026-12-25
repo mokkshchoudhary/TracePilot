@@ -1,8 +1,11 @@
+import json
 import secrets
+import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from sqlalchemy import func, select
@@ -191,6 +194,122 @@ def test_preview_three_models_and_requested_judge_calls(client):
     assert preview.json()["judge_calls"] == 3000
 
 
+def test_ollama_experiment_uses_local_adapter_retries_and_hides_answer_key(
+    client, evaluation_worker, monkeypatch
+):
+    api, key, project_id, factory = client
+    load_synthetic(project_id, factory=factory)
+    seed_demo_prompts(project_id, factory)
+    received = []
+    attempts = {"n": 0}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            received.append(body)
+            if body.get("model") == "missing-model":
+                self.send_response(404)
+                self.end_headers()
+                return
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                self.send_response(503)
+                self.end_headers()
+                return
+            payload = json.dumps(
+                {
+                    "message": {"content": "local fixture answer", "tool_calls": []},
+                    "prompt_eval_count": 17,
+                    "eval_count": 5,
+                }
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, _format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("TRACEPILOT_ENABLE_LIVE_PROVIDERS", "true")
+    monkeypatch.setenv("TRACEPILOT_OLLAMA_URL", f"http://127.0.0.1:{server.server_port}")
+    from tracepilot_api import jobs
+    from tracepilot_api.config import get_settings
+    from tracepilot_api.routes import prompts_experiments as routes
+
+    get_settings.cache_clear()
+    # Keep the real worker out of it: a retry would otherwise race this process for the item.
+    monkeypatch.setattr(routes, "dispatch_item", lambda _item_id: None)
+    monkeypatch.setattr(jobs, "dispatch_item", lambda _item_id: None)
+    try:
+        response = api.post(
+            "/v1/experiments",
+            headers=_headers(key),
+            json={
+                "dataset": "support-smoke-v1",
+                "provider": "ollama",
+                "prompts": ["support@1"],
+                "models": ["qwen2.5:1.5b"],
+            },
+        )
+        assert response.status_code == 202, response.text
+        experiment_id = uuid.UUID(response.json()["id"])
+        with factory() as db:
+            item_ids = db.scalars(
+                select(RunItem.id)
+                .join(ExperimentArm, ExperimentArm.run_id == RunItem.run_id)
+                .where(ExperimentArm.experiment_id == experiment_id)
+                .order_by(RunItem.position)
+            ).all()
+        assert jobs.execute_item(str(item_ids[0])) == {"retry": True}
+        assert jobs.execute_item(str(item_ids[0])) == {"succeeded": True}
+        for item_id in item_ids[1:]:
+            assert jobs.execute_item(str(item_id)) == {"succeeded": True}
+        with factory() as db:
+            first = db.get(RunItem, item_ids[0])
+            assert first.attempts == 2
+            assert first.output["text"] == "local fixture answer"
+            assert (first.input_tokens, first.output_tokens) == (17, 5)
+            experiment = db.get(Experiment, experiment_id)
+            assert experiment.budget_limit is None
+            assert experiment.manifest["pricing_snapshot"] == []
+        assert received and all(
+            "reference_answer" not in json.dumps(body["messages"])
+            and "expected_tools" not in json.dumps(body["messages"])
+            for body in received
+        )
+        rejected = api.post(
+            "/v1/experiments",
+            headers=_headers(key),
+            json={
+                "dataset": "support-smoke-v1",
+                "provider": "ollama",
+                "prompts": ["support@1"],
+                "models": ["missing-model"],
+            },
+        )
+        assert rejected.status_code == 202, rejected.text
+        with factory() as db:
+            rejected_id = uuid.UUID(rejected.json()["id"])
+            rejected_item_id = db.scalar(
+                select(RunItem.id)
+                .join(ExperimentArm, ExperimentArm.run_id == RunItem.run_id)
+                .where(ExperimentArm.experiment_id == rejected_id)
+            )
+        assert jobs.execute_item(str(rejected_item_id)) == {"failed": True}
+        with factory() as db:
+            assert db.get(RunItem, rejected_item_id).error_type == "ProviderRejected"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        get_settings.cache_clear()
+
+
 def test_missing_dataset_prompt_and_paid_budget_errors(client):
     api, key, project_id, factory = client
     seed_demo_prompts(project_id, factory)
@@ -216,6 +335,29 @@ def test_missing_dataset_prompt_and_paid_budget_errors(client):
     base["spending_limit"] = {"currency": "USD", "amount": "1.00"}
     denied = api.post("/v1/experiments/preview", headers=_headers(key), json=base)
     assert denied.status_code == 402 and denied.json()["error"]["code"] == "unknown_price"
+
+
+def test_ollama_experiment_routes_are_disabled_without_opt_in(client, monkeypatch):
+    api, key, project_id, factory = client
+    load_synthetic(project_id, factory=factory)
+    seed_demo_prompts(project_id, factory)
+    monkeypatch.setenv("TRACEPILOT_ENABLE_LIVE_PROVIDERS", "false")
+    from tracepilot_api.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        body = {
+            "dataset": "support-smoke-v1",
+            "provider": "ollama",
+            "prompts": ["support@1"],
+            "models": ["qwen2.5:1.5b"],
+        }
+        for path in ("/v1/experiments/preview", "/v1/experiments"):
+            response = api.post(path, headers=_headers(key), json=body)
+            assert response.status_code == 422
+            assert response.json()["error"]["code"] == "provider_unavailable"
+    finally:
+        get_settings.cache_clear()
 
 
 def _paid_price(factory, project_id, model="testpaid-fixed"):
@@ -659,7 +801,13 @@ def test_slow_three_thousand_real_worker_items(client, evaluation_worker):
             .join(ExperimentArm, ExperimentArm.run_id == RunItem.run_id)
             .where(ExperimentArm.experiment_id == uuid.UUID(eid), RunItem.status == "succeeded")
         )
-        assert count == 3000
+        failures = db.execute(
+            select(RunItem.status, RunItem.error_type, RunItem.attempts)
+            .join(ExperimentArm, ExperimentArm.run_id == RunItem.run_id)
+            .where(ExperimentArm.experiment_id == uuid.UUID(eid))
+            .where(RunItem.status != "succeeded")
+        ).all()
+        assert count == 3000, failures
 
 
 def test_cancelling_a_queued_experiment_closes_it(client, monkeypatch):

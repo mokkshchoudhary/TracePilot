@@ -28,7 +28,9 @@ from tracepilot_api.models import (
 from tracepilot_eval.cases import validate_case
 from tracepilot_eval.evaluators import get as get_evaluator
 from tracepilot_eval.judge import SimulatedJudge, get_rubric
+from tracepilot_eval.providers.errors import ProviderDisabled, ProviderError
 from tracepilot_eval.providers.mock import generate
+from tracepilot_eval.providers.registry import get_provider
 
 _factory = None
 PROVIDER_GENERATOR = generate
@@ -194,6 +196,7 @@ def provider_slot(provider: str):
         )
     }
     limit = max(1, limits.get(provider, 1))
+    expiry = 90 if provider == "ollama" else 30
     client = redis.Redis.from_url(cfg.redis_url)
     key = f"tracepilot:provider:{provider}:slots"
     token = f"{socket.gethostname()}:{uuid.uuid4()}"
@@ -201,12 +204,12 @@ def provider_slot(provider: str):
 local members = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
 if #members > 0 then redis.call('ZREM', KEYS[1], unpack(members)) end
 if redis.call('ZCARD', KEYS[1]) < tonumber(ARGV[2]) then
- redis.call('ZADD', KEYS[1], ARGV[3], ARGV[4]); redis.call('EXPIRE', KEYS[1], 30); return 1
+ redis.call('ZADD', KEYS[1], ARGV[3], ARGV[4]); redis.call('EXPIRE', KEYS[1], ARGV[5]); return 1
 end
 return 0
 """)
     deadline = time.monotonic() + 30
-    while not acquire(keys=[key], args=[time.time(), limit, time.time() + 30, token]):
+    while not acquire(keys=[key], args=[time.time(), limit, time.time() + expiry, token, expiry]):
         if time.monotonic() >= deadline:
             raise TimeoutError("provider concurrency slot unavailable")
         time.sleep(0.025)
@@ -291,7 +294,18 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
     try:
         provider = config.get("provider", "mock")
         testpaid_enabled = os.environ.get("TRACEPILOT_TEST_PAID_PROVIDER") == "1"
-        if provider != "mock" and not (provider == "testpaid" and testpaid_enabled):
+        cfg = get_settings()
+        generator = PROVIDER_GENERATOR
+        if provider == "ollama":
+            try:
+                generator = get_provider(
+                    "ollama",
+                    {"base_url": cfg.ollama_url},
+                    {"TRACEPILOT_ENABLE_LIVE_PROVIDERS": str(cfg.enable_live_providers)},
+                ).generate
+            except ProviderDisabled:
+                raise ValueError("provider_not_configured") from None
+        elif provider != "mock" and not (provider == "testpaid" and testpaid_enabled):
             raise ValueError("provider_not_configured")
         experiment_id = config.get("experiment_id")
         snapshot = []
@@ -322,7 +336,7 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
                     if config["model"] == "testpaid-flaky-usage":
                         error.__dict__["usage"] = (100, 20)
                     raise error
-            output = PROVIDER_GENERATOR(
+            output = generator(
                 case,
                 config["prompt_text"],
                 config["model"],
@@ -346,7 +360,14 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
             settle_experiment_call(item_id, attempt, "primary", actual, billed=True)
         evaluator_specs = config.get("evaluators", [])
         judge_specs = config.get("judge_rubrics", [])
-    except (TimeoutError, ConnectionError) as exc:
+    except (
+        TimeoutError,
+        ConnectionError,
+        ProviderError,
+        # Redis has its own classes; a dropped connection must not fail the item for good.
+        redis.ConnectionError,
+        redis.TimeoutError,
+    ) as exc:
         if config.get("experiment_id"):
             usage = getattr(exc, "usage", None)
             actual = (
@@ -355,8 +376,9 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
                 else None
             )
             settle_experiment_call(item_id, attempt, "primary", actual, billed=bool(usage))
-        _fail_item(uuid.UUID(item_id), type(exc).__name__, True)
-        return {"retry": True}
+        transient = not isinstance(exc, ProviderError) or exc.transient
+        _fail_item(uuid.UUID(item_id), type(exc).__name__, transient)
+        return {"retry": True} if transient else {"failed": True}
     except Exception as exc:
         if config.get("experiment_id"):
             usage = getattr(exc, "usage", None)
@@ -368,9 +390,9 @@ WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at < :n
             settle_experiment_call(item_id, attempt, "primary", actual, billed=bool(usage))
         _fail_item(
             uuid.UUID(item_id),
-            "provider_error"
-            if str(exc) != "provider_not_configured"
-            else "provider_not_configured",
+            "provider_not_configured"
+            if str(exc) == "provider_not_configured"
+            else "provider_error",
             False,
         )
         return {"failed": True}

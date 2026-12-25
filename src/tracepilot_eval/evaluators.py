@@ -121,8 +121,15 @@ def _schema(case: EvaluationCase, output: Any, config: dict[str, Any]) -> EvalRe
 
 def _required_fields(case: EvaluationCase, output: Any, config: dict[str, Any]) -> EvalResult:
     value = getattr(output, "structured", None)
-    if value is None and isinstance(case.reference_answer, dict):
-        value = case.reference_answer
+    if value is None:
+        import json
+
+        text = getattr(output, "text", None)
+        if isinstance(text, str):
+            try:
+                value = json.loads(text)
+            except ValueError:
+                value = None
     fields = config["fields"]
     if not isinstance(value, dict):
         return _result(0, _threshold(config, 1), "Output is not an object with required fields.")

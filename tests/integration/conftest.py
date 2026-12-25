@@ -107,7 +107,7 @@ def evaluation_worker(database_url, monkeypatch):
 
     import redis
 
-    redis_url = "redis://127.0.0.1:6379/15"
+    redis_url = os.getenv("TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
     broker = redis.Redis.from_url(redis_url)
     broker.ping()
     broker.flushdb()

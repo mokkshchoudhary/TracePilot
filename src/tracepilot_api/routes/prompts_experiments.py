@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from tracepilot_api.config import get_settings
 from tracepilot_api.db import get_db
 from tracepilot_api.errors import ApiError
 from tracepilot_api.jobs import _finish, dispatch_item
@@ -596,7 +597,9 @@ def _experiment_plan(body, project_id, db):
     models = body.models
     if body.baseline and body.baseline.get("model") and body.baseline["model"] not in models:
         models = [body.baseline["model"], *models]
-    if body.provider != "mock":
+    if body.provider == "ollama" and not get_settings().enable_live_providers:
+        raise ApiError(422, "provider_unavailable", "Live model providers are disabled.")
+    if body.provider not in {"mock", "ollama"}:
         if body.spending_limit is None:
             raise ApiError(
                 402, "budget_required", "A spending limit is required for paid configurations."

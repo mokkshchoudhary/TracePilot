@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Integer, case, func, select
 from sqlalchemy.orm import Session
 
+from tracepilot_api.config import get_settings
 from tracepilot_api.db import get_db
 from tracepilot_api.errors import ApiError
 from tracepilot_api.jobs import dispatch_item, recover_stalled
@@ -164,7 +165,9 @@ def create_run(
     for spec in body.judge_rubrics:
         if spec.name not in RUBRICS or RUBRICS[spec.name].version != spec.version:
             raise ApiError(422, "invalid_rubric", "Judge rubric name or version is unavailable.")
-    if body.provider != "mock":
+    if body.provider != "mock" and not (
+        body.provider == "ollama" and get_settings().enable_live_providers
+    ):
         raise ApiError(422, "provider_unavailable", "Only the offline mock provider is enabled.")
     config = {
         "provider": body.provider,

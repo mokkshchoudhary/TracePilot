@@ -23,14 +23,8 @@ from tracepilot_eval.providers.mock import CandidateOutput, CandidateToolCall
 
 def messages_for(case: EvaluationCase, prompt_text: str) -> list[dict[str, str]]:
     payload: dict[str, Any] = {"task": case.task, "input": case.input}
-    if case.reference_answer is not None:
-        payload["reference_answer"] = case.reference_answer
     if case.documents is not None:
         payload["documents"] = [{"id": doc.id, "text": doc.text} for doc in case.documents]
-    if case.expected_tools is not None:
-        payload["expected_tools"] = [
-            {"name": item.name, "arguments": item.arguments} for item in case.expected_tools
-        ]
     return [
         {"role": "system", "content": prompt_text},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False, sort_keys=True)},

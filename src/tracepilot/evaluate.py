@@ -20,6 +20,7 @@ _TOP_KEYS = {
     "baseline",
     "candidate",
     "provider",
+    "params",
     "models",
     "evaluators",
     "judge_rubrics",
@@ -70,9 +71,12 @@ def validate_config(data: Any) -> dict[str, Any]:
         if not isinstance(data.get(field), str) or not data[field].strip():
             raise ConfigError(f"{field} is required and must be a nonempty string")
     data.setdefault("provider", "mock")
+    data.setdefault("params", {})
     data.setdefault("seed", 1234)
     if not isinstance(data["provider"], str) or not data["provider"]:
         raise ConfigError("provider must be a nonempty string")
+    if not isinstance(data["params"], dict):
+        raise ConfigError("params must be a mapping")
     if isinstance(data["seed"], bool) or not isinstance(data["seed"], int):
         raise ConfigError("seed must be an integer")
     if "models" in data and (
@@ -213,6 +217,7 @@ def run_evaluation(
         )
     }
     body["models"] = config.get("models") or ["mock-support-v1"]
+    body["params"] = config["params"]
     body.update(
         name=None,
         prompts=[config["baseline"], config["candidate"]],

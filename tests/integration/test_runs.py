@@ -194,6 +194,42 @@ def test_cancel_and_retry_failed_endpoints_are_project_scoped(client, evaluation
     assert retried.status_code == 202 and retried.json()["queued"] == 0
 
 
+def test_ollama_run_is_disabled_by_default_and_queued_item_fails_closed(
+    client, evaluation_worker, monkeypatch
+):
+    api, key, project_id, factory = client
+    snapshot = _snapshot(factory, project_id)
+    monkeypatch.setenv("TRACEPILOT_ENABLE_LIVE_PROVIDERS", "false")
+    from tracepilot_api.config import get_settings
+
+    get_settings.cache_clear()
+    from tracepilot_api import jobs
+    from tracepilot_api.routes import runs as run_routes
+
+    monkeypatch.setattr(run_routes, "dispatch_item", lambda _item_id: None)
+    response = api.post(
+        "/v1/runs", headers=_headers(key), json=_request(snapshot.id, provider="ollama")
+    )
+    assert response.status_code == 422
+    monkeypatch.setenv("TRACEPILOT_ENABLE_LIVE_PROVIDERS", "true")
+    get_settings.cache_clear()
+    response = api.post(
+        "/v1/runs", headers=_headers(key), json=_request(snapshot.id, provider="ollama")
+    )
+    assert response.status_code == 202, response.text
+    with factory() as db:
+        item_id = db.scalar(
+            select(RunItem.id).where(RunItem.run_id == uuid.UUID(response.json()["id"]))
+        )
+    monkeypatch.setenv("TRACEPILOT_ENABLE_LIVE_PROVIDERS", "false")
+    get_settings.cache_clear()
+    assert jobs.execute_item(str(item_id)) == {"failed": True}
+    with factory() as db:
+        item = db.get(RunItem, item_id)
+        assert item.error_type == "provider_not_configured"
+    get_settings.cache_clear()
+
+
 def test_run_isolation_and_reviewer_agreement_empty(client, evaluation_worker):
     api, key, project_id, factory = client
     headers = _headers(key)
@@ -246,6 +282,32 @@ def test_transient_provider_failure_retries_and_succeeds(client, evaluation_work
             )
         )
     assert attempts == 2
+
+
+def test_redis_connection_error_is_retried(client, evaluation_worker, monkeypatch):
+    import redis
+
+    api, key, project_id, factory = client
+    snapshot = _snapshot(factory, project_id)
+    from tracepilot_api import jobs
+    from tracepilot_api.routes import runs as run_routes
+
+    monkeypatch.setattr(run_routes, "dispatch_item", lambda _item_id: None)
+    monkeypatch.setattr(jobs, "dispatch_item", lambda _item_id: None)
+    created = api.post("/v1/runs", headers=_headers(key), json=_request(snapshot.id)).json()
+    with factory() as db:
+        item_id = db.scalar(
+            select(RunItem.id).where(RunItem.run_id == uuid.UUID(created["id"])).limit(1)
+        )
+    slot = jobs.provider_slot
+
+    def dropped(_provider):
+        raise redis.ConnectionError("synthetic dropped connection")
+
+    monkeypatch.setattr(jobs, "provider_slot", dropped)
+    assert jobs.execute_item(str(item_id)) == {"retry": True}
+    monkeypatch.setattr(jobs, "provider_slot", slot)
+    assert jobs.execute_item(str(item_id)) == {"succeeded": True}
 
 
 def test_permanent_provider_failure_fails_once_and_retry_failed_resets(

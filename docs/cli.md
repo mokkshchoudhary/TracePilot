@@ -39,12 +39,15 @@ seed: 1234                     # integer, defaults to 1234
 spending_limit:                # optional; required by server for paid runs
   currency: USD
   amount: "1.00"
+params: {temperature: 0, max_tokens: 256} # optional provider parameters; default {}
 thresholds:
   min_task_completion: 0.90    # 0..1, candidate must be at least this
   max_error_rate: 0.05         # 0..1, candidate must be at most this
   max_p95_latency_ms: 3000     # 0..3,600,000, candidate must be at most this
   max_quality_drop: 0.02       # 0..1, baseline quality - candidate quality
 ```
+
+For a local Ollama model, use `provider: ollama`, `models: [qwen2.5:1.5b]`, and `params: {temperature: 0, max_tokens: 256}`. The server must have `TRACEPILOT_ENABLE_LIVE_PROVIDERS=true`.
 
 Thresholds are optional. For every configured threshold, unavailable metrics or zero matched cases are missing evidence and fail closed with exit code 2. Any server `missing_evidence` also fails closed.
 

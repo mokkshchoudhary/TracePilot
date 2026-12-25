@@ -239,3 +239,22 @@ def test_cli_payload_and_reports_are_sanitised(monkeypatch):
     assert seen["body"]["source"] == "cli"
     assert KEY not in json.dumps(seen["body"])
     assert "raw case" not in written["report.json"]
+
+
+def test_cli_params_are_validated_and_sent(monkeypatch):
+    handler, seen = handler_factory()
+    config = {
+        **GOOD,
+        "provider": "ollama",
+        "models": ["qwen2.5:1.5b"],
+        "params": {"temperature": 0, "max_tokens": 256},
+    }
+    assert validate_config(dict(config))["params"] == config["params"]
+    with pytest.raises(ConfigError, match="params must be a mapping"):
+        validate_config({**config, "params": ["bad"]})
+    monkeypatch.setattr(
+        "tracepilot.evaluate.load_config", lambda _path: validate_config(dict(config))
+    )
+    result = run_evaluation("unused", api_key=KEY, transport=httpx.MockTransport(handler))
+    assert result.code == 0
+    assert seen["body"]["params"] == config["params"]
